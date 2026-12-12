@@ -232,22 +232,25 @@
   }
   .invalid-group label { border-color: var(--red) !important; }
 
-  /* OUTDOOR SPORTS CHECKLIST */
-  .sports-list { min-width: 0; margin: 0; padding: 0; border: 0; }
-  .sports-list legend {
+  /* OUTDOOR ACTIVITIES CHECKLIST */
+  .activities-list { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .activities-list legend {
     font-size: 12px; font-weight: 600; letter-spacing: 0.5px;
     color: var(--gray-600); text-transform: uppercase;
   }
-  .sports-help { margin: 8px 0 14px; font-size: 13px; color: var(--gray-600); }
-  .sports-options { display: grid; gap: 10px; }
-  .sport-choice {
+  .activities-list .req { color: var(--red); }
+  .activities-list .field-error { margin-top: 8px; }
+  .activities-help { margin: 8px 0 14px; font-size: 13px; color: var(--gray-600); }
+  .activities-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 600px) { .activities-options { grid-template-columns: 1fr; } }
+  .activities-choice {
     display: flex; align-items: center; gap: 12px; padding: 12px 14px;
     border: 1.5px solid var(--gray-200); border-radius: var(--radius);
     background: var(--gray-100); color: var(--gray-800);
     font-size: 14px; font-weight: 500; cursor: pointer;
   }
-  .sport-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
-  .sport-choice input:focus-visible { outline: 3px solid var(--navy-light); outline-offset: 3px; }
+  .activities-choice input { width: 18px; height: 18px; margin: 0; accent-color: var(--navy); }
+  .activities-choice input:focus-visible { outline: 3px solid var(--navy-light); outline-offset: 3px; }
 
   /* SIZE SWATCHES */
   .size-group { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -381,31 +384,20 @@
     font-size: 14px; line-height: 1.7;
   }
 
-  .paypal-checkout-panel {
-    background: #ffffff;
-    color: #1f2937;
-    padding: 20px 16px 12px;
-    border-radius: 16px;
-    margin-bottom: 8px;
-    color-scheme: light;
-  }
   #success-msg [hidden] { display: none !important; }
   .payment-option { text-align: left; border: 1px solid #b7ccbf; border-radius: 16px; padding: 24px; margin-top: 20px; }
   .payment-option h3 { margin: 0 0 8px; font-size: 18px; }
   .payment-total { font-size: 26px; font-weight: 700; }
   #success-msg .payment-reference { font-size: 12px; overflow-wrap: anywhere; margin-top: 12px; }
-  #success-msg .online-option { background: #fff; color: #1f2937; border-color: #fff; }
-  #success-msg .online-option p { color: #465263; }
-  .online-option .paypal-checkout-panel { margin: 16px -8px -8px; padding: 0; }
-  .payment-choice, .coordinator-choice { width: 100%; padding: 13px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer; }
-  .payment-choice { background: #e6f4ec; color: #143b29; border: 1px solid #e6f4ec; margin-top: 16px; }
-  .coordinator-choice { background: transparent; color: #e3eee7; border: 1px solid #789684; margin-top: 28px; }
-  .payment-choice:hover, .coordinator-choice:hover { filter: brightness(1.08); }
-  .payment-choice:focus-visible, .coordinator-choice:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
+  .payment-choice { width: 100%; padding: 13px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer;
+    background: #e6f4ec; color: #143b29; border: 1px solid #e6f4ec; margin-top: 16px; }
+  .payment-choice:hover { filter: brightness(1.08); }
+  .payment-choice:focus-visible, .zelle-screenshot-link:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
   button:disabled { cursor: wait; opacity: .7; }
   .payment-unavailable button:disabled { cursor: not-allowed; opacity: 1; }
-  .online-option .payment-choice { background: #ffc439; color: #172b4d; border-color: #ffc439; }
   #success-msg .zelle-recipient { color: #fff; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; margin: 12px 0; }
+  #success-msg .zelle-screenshot { margin-top: 12px; }
+  .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
   #payment-status:not(:empty) { padding: 14px 0; }
   @media (max-width: 500px) {
     #success-msg { padding: 36px 20px; }
@@ -596,19 +588,20 @@
   <!-- 4. Activities -->
   <div class="section">
     <div class="section-title">Activities</div>
-    <fieldset class="Activities-list" aria-describedby="Activities-help">
-      <legend>Outdoor Activities</legend>
-      <p class="activities-help" id="activities-help">Select all you would like to participate in (optional).</p>
+    <fieldset class="activities-list" id="activityGroup" aria-describedby="activities-help err-activity">
+      <legend>Outdoor Activities <span class="req" aria-hidden="true">*</span></legend>
+      <p class="activities-help" id="activities-help">Select one option.</p>
       <div class="activities-options">
-        <label class="activities-choice" for="activitiesClimbing Towers"><input type="checkbox" name="activities" id="ActivitiesClimbing Towers" value="Climbing Towers"/>Climbing Towers</label>
-        <label class="activities-choice" for="activitiesPedal Carts"><input type="checkbox" name="activities" id="activitiesPedal Carts" value="Pedal Carts"/>Pedal Carts</label>
-        <label class="activities-choice" for="activitiesArchery"><input type="checkbox" name="activities" id="activitiesArchery" value="Archery"/>Archery</label>
-        <label class="activities-choice" for="activitiesGiant Swing"><input type="checkbox" name="activities" id="activitiesGiant Swing" value="Giant Swing"/>Giant Swing</label>
-        <label class="activities-choice" for="activitiesRappelling"><input type="checkbox" name="activities" id="activitiesRappelling" value="Rappelling"/>Rappelling</label>
-        <label class="activities-choice" for="activitiesGiant Ladder"><input type="checkbox" name="activities" id="activitiesGiant Ladder" value="Giant Ladder"/>Giant Ladder</label>
-        <label class="activities-choice" for="activitiesAxe Throwing"><input type="checkbox" name="activities" id="activitiesAxe Throwing" value="Axe Throwing"/>Axe Throwing</label>
-        <label class="activities-choice" for="activitiesOther"><input type="checkbox" name="activities" id="activitiesOther" value="Other sactivities"/>Other activities</label>
+        <label class="activities-choice" for="activity-climbing-towers"><input type="radio" name="activity" id="activity-climbing-towers" value="Climbing Towers" required/>Climbing Towers</label>
+        <label class="activities-choice" for="activity-pedal-carts"><input type="radio" name="activity" id="activity-pedal-carts" value="Pedal Carts" required/>Pedal Carts</label>
+        <label class="activities-choice" for="activity-archery"><input type="radio" name="activity" id="activity-archery" value="Archery" required/>Archery</label>
+        <label class="activities-choice" for="activity-giant-swing"><input type="radio" name="activity" id="activity-giant-swing" value="Giant Swing" required/>Giant Swing</label>
+        <label class="activities-choice" for="activity-rappelling"><input type="radio" name="activity" id="activity-rappelling" value="Rappelling" required/>Rappelling</label>
+        <label class="activities-choice" for="activity-giant-ladder"><input type="radio" name="activity" id="activity-giant-ladder" value="Giant Ladder" required/>Giant Ladder</label>
+        <label class="activities-choice" for="activity-axe-throwing"><input type="radio" name="activity" id="activity-axe-throwing" value="Axe Throwing" required/>Axe Throwing</label>
+        <label class="activities-choice" for="activity-not-interested"><input type="radio" name="activity" id="activity-not-interested" value="Not Interested" required/>Not Interested</label>
       </div>
+      <span class="field-error" id="err-activity">Please select an outdoor activity or Not Interested.</span>
     </fieldset>
   </div>
 
@@ -640,10 +633,10 @@
     <div id="val-summary">&#9888;&#65039; Please complete all required fields and confirmations before continuing.</div>
     <div class="payment-placeholder">
       <div class="pay-icon">&#128179;</div>
-      <h3>Registration Fee: $<span id="feeAmount">225</span>.00</h3>
+      <h3>Registration Fee: <span id="feeAmount">$225.00</span></h3>
       <p>
-        Pay <strong>$225.00 with Zelle</strong><br/>
-        Select Zelle after saving your details.
+        <strong>Pay with Zelle</strong><br/>
+        Text a screenshot of your payment to the organizer after paying.
       </p>
       <button type="submit" class="submit-btn">Save details & continue &rarr;</button>
       <p class="submit-note">
@@ -662,8 +655,8 @@
 <div id="success-msg">
   <div class="check">&#9989;</div>
   <h2>Thank you for registering</h2>
-  <p>Please choose a payment option to complete your registration.</p>
-  <div id="paypal-button-container" style="margin: 24px auto 0; max-width: 460px;"></div>
+  <p>Continue to your Zelle payment instructions.</p>
+  <div id="payment-container" style="margin: 24px auto 0; max-width: 460px;"></div>
   <p style="margin-top:24px; font-size:13px; color:#d5e5dc;">
     Please submit your completed waiver forms to your youth leader. We look forward to welcoming you!
   </p>
@@ -672,19 +665,17 @@
 </div>
 </div>
 
-<!-- PayPal SDK — configured Client ID; backend must use the same app and environment. -->
-<script src="https://www.paypal.com/sdk/js?client-id=BAA7ZP3uBkDS49QFJL--yFKUhtuKpdwSaRVR5HLuvRxusxRc1yKyq-hFzBhmkb0hIfx5JDxWXX-lj8kqxo&currency=USD&disable-funding=paylater"></script>
 <script>
 // ============================================================
 // Registration service and event settings
 // ============================================================
 const GOOGLE_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxgYFm76FrP8unfpqzFOp1ZNu_ZsC5miA-YSVgS6_4l_uyYBPinvB8mCbI6EoATf3Y/exec';   // from Apps Script "Deploy → Web app"
 const EVENT_PRICE      = '225.00';                        // registration fee in USD
-const PAYMENT_VERSION  = 2; // Must match the deployed Apps Script payment options.
+const PAYMENT_VERSION  = 3; // Must match the deployed Apps Script payment options.
 // ============================================================
 
 // Keep displayed fee in sync with EVENT_PRICE
-document.getElementById('feeAmount').textContent = parseInt(EVENT_PRICE, 10);
+document.getElementById('feeAmount').textContent = '$' + EVENT_PRICE;
 
 // Keep at most ten local digits; accept a pasted US +1 country code.
 function formatPhone(value) {
@@ -712,7 +703,7 @@ function radio(name)    { var r=document.querySelector('input[name="'+name+'"]:c
   document.getElementById(id).addEventListener('input',  function(){ ok(id); });
   document.getElementById(id).addEventListener('change', function(){ ok(id); });
 });
-var radioMaps = {gender:'genderGroup',coordinator:'coordGroup',waiver:'waiverGroup'};
+var radioMaps = {gender:'genderGroup',coordinator:'coordGroup',activity:'activityGroup',waiver:'waiverGroup'};
 Object.keys(radioMaps).forEach(function(name){
   document.querySelectorAll('input[name="'+name+'"]').forEach(function(r){
     r.addEventListener('change', function(){
@@ -750,6 +741,7 @@ document.getElementById('regForm').addEventListener('submit', function(e){
     {name:'gender',      gid:'genderGroup', eid:'err-gender'},
     {name:'shirt',       gid:'shirtGroup',  eid:'err-shirt'},
     {name:'coordinator', gid:'coordGroup',  eid:'err-coordinator'},
+    {name:'activity',    gid:'activityGroup',eid:'err-activity'},
     {name:'waiver',      gid:'waiverGroup', eid:'err-waiver', requiredValue:'Yes'},
   ];
   groups.forEach(function(g){
@@ -762,7 +754,11 @@ document.getElementById('regForm').addEventListener('submit', function(e){
   if(!valid){
     summary.style.display='block';
     var first = document.querySelector('.invalid, .invalid-group');
-    if(first) first.scrollIntoView({behavior:'smooth',block:'center'});
+    if(first) {
+      var target = first.matches('.invalid-group') ? first.querySelector('input') : first;
+      if(target) target.focus({preventScroll:true});
+      first.scrollIntoView({behavior:'smooth',block:'center'});
+    }
     return;
   }
   summary.style.display='none';
@@ -782,7 +778,7 @@ document.getElementById('regForm').addEventListener('submit', function(e){
     waiver:      radio('waiver'),
     // The combined answer covers both existing waiver columns in the spreadsheet.
     release:     radio('waiver'),
-    sports:      Array.from(document.querySelectorAll('input[name="sports"]:checked'), el=>el.value),
+    activity:    radio('activity'),
     timestamp:   new Date().toISOString(),
     paymentStatus: 'Pending'
   };
@@ -861,8 +857,8 @@ function showSuccessAndPay(result) {
   const heading=panel.querySelector('h2');
   const intro=panel.querySelector('p');
   heading.textContent='Thank you for registering';
-  intro.textContent='Your details are saved. Please choose a payment option below. Your registration will be confirmed once payment is verified.';
-  const container=document.getElementById('paypal-button-container');
+  intro.textContent='Your details are saved. Continue to pay with Zelle. Your registration will be confirmed once payment is verified.';
+  const container=document.getElementById('payment-container');
   container.replaceChildren();
   function add(parent, tag, text, className) {
     const el=document.createElement(tag);
@@ -874,154 +870,92 @@ function showSuccessAndPay(result) {
   const message=add(container,'p');
   message.id='payment-status';
   message.setAttribute('role','status');
-  add(container,'p','Registration reference: '+result.registrationId,'payment-reference');
-  const options=add(container,'div');
-  const online=add(options,'section',null,'payment-option online-option');
-  add(online,'h3','PayPal or debit / credit card');
-  const total=add(online,'div',null,'payment-total');
-  const breakdown=add(online,'p');
-  const buttons=add(online,'div',null,'paypal-checkout-panel');
-  const zelle=add(options,'section',null,'payment-option');
+  const validReference=typeof result.registrationId==='string' && result.registrationId.length>0;
+  if (validReference) add(container,'p','Registration reference: '+result.registrationId,'payment-reference');
+  const paymentsReady=validReference && result.paymentVersion===PAYMENT_VERSION &&
+    [EVENT_PRICE,'200.00'].includes(result.registrationAmount) &&
+    result.zelleRecipient==='giving@mfmnewyork.org' && result.zelleScreenshotPhone==='347-636-1866';
+  const amount='$'+(paymentsReady ? result.registrationAmount : EVENT_PRICE);
+  const zelle=add(container,'section',null,paymentsReady ? 'payment-option' : 'payment-option payment-unavailable');
   add(zelle,'h3','Zelle');
-  add(zelle,'div','$200.00','payment-total');
+  add(zelle,'div',amount,'payment-total');
   add(zelle,'p','Pay the registration fee through Zelle in your bank’s app.');
   const chooseZelle=add(zelle,'button','Pay with Zelle','payment-choice');
   chooseZelle.type='button';
-  const coordinator=add(options,'button','I have paid my youth coordinator','coordinator-choice');
-  coordinator.type='button';
+  if (!paymentsReady) {
+    chooseZelle.disabled=true;
+    chooseZelle.setAttribute('aria-describedby','payment-status');
+    intro.textContent='Your details are saved.';
+    message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
+    return;
+  }
   const instructions=add(container,'section',null,'payment-option');
   instructions.hidden=true;
-  add(instructions,'h3','Send $200.00 with Zelle');
+  add(instructions,'h3','Send '+amount+' with Zelle');
   const recipient=add(instructions,'p',null,'zelle-recipient');
-  add(instructions,'p','In your bank’s app, send $200.00 to the email above. Please include the participant’s name and registration reference in the memo, if space allows.');
-  add(instructions,'p','After sending your payment, let us know below. The church will confirm your registration after verifying receipt.');
-  const reportZelle=add(instructions,'button','I have sent my Zelle payment','payment-choice');
+  add(instructions,'p','In your bank’s app, send '+amount+' to the email above. Please include the participant’s name and registration reference in the memo, if space allows.');
+  const screenshot=add(instructions,'p','Text a screenshot of your completed Zelle payment to ','zelle-screenshot');
+  const screenshotLink=add(screenshot,'a',null,'zelle-screenshot-link');
+  add(screenshot,'span','. Include the participant’s name and registration reference in your text.');
+  const reportZelle=add(instructions,'button','I paid and texted the screenshot','payment-choice');
   reportZelle.type='button';
-  let checkoutClosed=false;
   let busy=false;
-  function lockChoices(value) {
-    busy=value;
-    chooseZelle.disabled=value;
-    coordinator.disabled=value;
-    reportZelle.disabled=value;
-  }
+  let blocked=false;
   function display(state) {
+    blocked=Boolean(state.paid || state.coordinatorReported || state.paymentProcessing || state.zelleReported);
+    zelle.hidden=blocked || Boolean(state.zelleSelected);
+    instructions.hidden=true;
     if (state.paid) {
-      checkoutClosed=true;
-      options.hidden=true;
-      instructions.hidden=true;
-      coordinator.remove();
       heading.textContent='Registration confirmed';
       intro.textContent='Thank you! Your payment has been verified. We look forward to welcoming you.';
       message.textContent='Payment verified'+(state.paidAmount ? ': $'+Number(state.paidAmount).toFixed(2)+' USD.' : '.')+' No further payment is needed.';
     } else if (state.coordinatorReported) {
-      checkoutClosed=true;
-      options.hidden=true;
-      instructions.hidden=true;
       heading.textContent='Awaiting coordinator verification';
       intro.textContent='Thank you for letting us know.';
-      message.textContent='Your payment report has been saved. The church will confirm your registration after verifying receipt with your youth coordinator. Please do not pay again online.';
+      message.textContent='Your payment report has been saved. The church will confirm your registration after verifying receipt with your youth coordinator. Please do not send another payment.';
+    } else if (state.paymentProcessing) {
+      heading.textContent='Payment processing';
+      intro.textContent='Your details are saved.';
+      message.textContent='Payment is still processing. Please refresh to check its status before sending another payment.';
     } else if (state.zelleSelected) {
-      checkoutClosed=true;
-      options.hidden=true;
-      instructions.hidden=state.zelleReported;
+      instructions.hidden=Boolean(state.zelleReported);
       recipient.textContent=state.zelleRecipient;
+      screenshotLink.textContent=state.zelleScreenshotPhone;
+      screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
       heading.textContent=state.zelleReported ? 'Zelle payment reported' : 'Complete your Zelle payment';
       intro.textContent=state.zelleReported ? 'Thank you for letting us know.' : 'Please follow the instructions below to send your registration payment.';
-      message.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'Zelle selected · $200.00. If you have already sent your payment, simply confirm that below.';
-    } else if (state.retryPayment) {
-      message.textContent='PayPal declined that payment method. Please choose another card or payment method to complete registration.';
-    } else {
-      message.textContent='Payment is not yet confirmed. If you already approved payment, refresh this page shortly to check again before making another payment.';
+      message.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'If you already paid, text the screenshot before confirming below.';
     }
   }
-  async function offlineAction(action, pendingText) {
-    if (busy) return;
-    lockChoices(true);
+  async function zelleAction(action, pendingText) {
+    if (busy || blocked) return;
+    busy=true;
+    chooseZelle.disabled=true;
+    reportZelle.disabled=true;
     message.textContent=pendingText;
-    try { display(await api({action})); }
-    catch(e) { message.textContent='We could not confirm this update. '+e.message+' Please refresh before trying again.'; }
-    finally { lockChoices(false); }
-  }
-  chooseZelle.onclick=()=>offlineAction('selectZelle','Preparing your Zelle instructions…');
-  reportZelle.onclick=()=>offlineAction('zellePayment','Saving your Zelle payment report…');
-  coordinator.onclick=()=>offlineAction('coordinatorPayment','Saving your coordinator payment report…');
-
-  if (result.paid || result.coordinatorReported) {display(result);return;}
-  const paymentsReady=result.paymentVersion===PAYMENT_VERSION && ['200.00','204.47'].includes(result.checkoutAmount);
-  const shownAmount=paymentsReady ? result.checkoutAmount : '204.47';
-  total.textContent='$'+shownAmount;
-  breakdown.textContent=shownAmount==='204.47' ? '$200.00 registration + $4.47 processing fee to help cover PayPal and card transaction costs.' : 'Your existing checkout remains $200.00, with no added processing fee.';
-  // Show the choices even during setup; keep payment actions disabled until the
-  // service can enforce the displayed amount and record the selected method.
-  if (!paymentsReady) {
-    options.className='payment-unavailable';
-    lockChoices(true);
-    coordinator.hidden=true;
-    intro.textContent='Your details are saved. You can review the payment options below. Registration will be confirmed after your payment is verified.';
-    message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
-    const unavailable=add(buttons,'button','Pay with PayPal or card','payment-choice');
-    unavailable.type='button';
-    unavailable.disabled=true;
-    unavailable.setAttribute('aria-describedby','payment-status');
-    chooseZelle.setAttribute('aria-describedby','payment-status');
-    return;
-  }
-  if (result.zelleSelected) {display(result);return;}
-  if (result.retryPayment) display(result);
-  if (typeof paypal==='undefined') {
-    add(online,'p','PayPal could not load. Refresh to try again, or choose Zelle below.');
-    return;
-  }
-  let checkoutError='';
-  paypal.Buttons({
-    style:{layout:'vertical',color:'gold',shape:'pill',label:'pay'},
-    createOrder:async function(){
-      checkoutError='';
-      if (busy || checkoutClosed) throw Error('Please finish the current payment selection first.');
-      lockChoices(true);
-      message.textContent='Connecting to PayPal…';
-      try {
-        const response=await api({action:'createOrder'});
-        if (response.paid || response.coordinatorReported || response.zelleSelected) {
-          display(response);
-          throw Error('This registration no longer needs online checkout.');
-        }
-        if (response.paymentVersion!==PAYMENT_VERSION || response.checkoutAmount!==result.checkoutAmount) {
-          throw Error('The payment options have changed. Please refresh to review the total.');
-        }
-        if (!response.orderId) throw Error('The server did not return a PayPal order ID.');
-        message.textContent='Continue in the PayPal checkout window.';
-        return response.orderId;
-      } catch(e) {
-        checkoutError=e.message;
-        if (!checkoutClosed) message.textContent='Could not open checkout: '+checkoutError;
-        throw e;
-      } finally { lockChoices(false); }
-    },
-    onApprove:async function(data,actions){
-      if (checkoutClosed) return;
-      lockChoices(true);
-      message.textContent='Verifying payment…';
-      try {
-        const state=await api({action:'confirmPayment'});
-        display(state);
-        if (state.retryPayment && actions && typeof actions.restart==='function') {
-          lockChoices(false);
-          return await actions.restart();
-        }
+    try {
+      const state=await api({action});
+      const priorPayment=state.paid || state.coordinatorReported || state.paymentProcessing;
+      if (state.paymentVersion!==PAYMENT_VERSION || state.registrationId!==result.registrationId ||
+          (!priorPayment && state.registrationAmount!==result.registrationAmount) || state.zelleRecipient!==result.zelleRecipient ||
+          state.zelleScreenshotPhone!==result.zelleScreenshotPhone) {
+        blocked=true;
+        zelle.hidden=true;
+        instructions.hidden=true;
+        throw Error('The payment instructions have changed.');
       }
-      catch(e){message.textContent='Payment is not yet confirmed. Please refresh before paying again. '+e.message;}
-      finally { lockChoices(false); }
-    },
-    onCancel:function(){if (!checkoutClosed) message.textContent='Checkout cancelled. Your registration is saved and awaits payment.';},
-    onError:function(err){
-      if (checkoutClosed) return;
-      message.textContent='Could not open checkout: '+(checkoutError || (err && err.message) || 'PayPal could not open. Please allow pop-ups and try again.')+' Your registration remains pending.';
+      display(state);
     }
-  }).render(buttons).catch(function(err){
-    if (!checkoutClosed) message.textContent='PayPal could not load: '+(err.message || 'Please refresh to try again.');
-  });
+    catch(e) { message.textContent='We could not confirm this update. '+e.message+' Please refresh before trying again.'; }
+    finally {
+      chooseZelle.disabled=blocked;
+      reportZelle.disabled=blocked;
+      busy=false;
+    }
+  }
+  chooseZelle.onclick=()=>zelleAction('selectZelle','Preparing your Zelle instructions…');
+  reportZelle.onclick=()=>zelleAction('zellePayment','Saving your Zelle payment report…');
+  display(result);
 }
 if (loadRegistrationSession()) {
   // Hide the form while checking this explicitly resumed registration, so a
