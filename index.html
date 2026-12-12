@@ -596,13 +596,18 @@
   <!-- 4. Activities -->
   <div class="section">
     <div class="section-title">Activities</div>
-    <fieldset class="sports-list" aria-describedby="sports-help">
-      <legend>Outdoor sports</legend>
-      <p class="sports-help" id="sports-help">Select all you would like to participate in (optional).</p>
-      <div class="sports-options">
-        <label class="sport-choice" for="sportBasketball"><input type="checkbox" name="sports" id="sportBasketball" value="Basketball"/>Basketball</label>
-        <label class="sport-choice" for="sportSoccer"><input type="checkbox" name="sports" id="sportSoccer" value="Soccer"/>Soccer</label>
-        <label class="sport-choice" for="sportOther"><input type="checkbox" name="sports" id="sportOther" value="Other sports"/>Other sports</label>
+    <fieldset class="Activities-list" aria-describedby="Activities-help">
+      <legend>Outdoor Activities</legend>
+      <p class="activities-help" id="activities-help">Select all you would like to participate in (optional).</p>
+      <div class="activities-options">
+        <label class="activities-choice" for="activitiesClimbing Towers"><input type="checkbox" name="activities" id="ActivitiesClimbing Towers" value="Climbing Towers"/>Climbing Towers</label>
+        <label class="activities-choice" for="activitiesPedal Carts"><input type="checkbox" name="activities" id="activitiesPedal Carts" value="Pedal Carts"/>Pedal Carts</label>
+        <label class="activities-choice" for="activitiesArchery"><input type="checkbox" name="activities" id="activitiesArchery" value="Archery"/>Archery</label>
+        <label class="activities-choice" for="activitiesGiant Swing"><input type="checkbox" name="activities" id="activitiesGiant Swing" value="Giant Swing"/>Giant Swing</label>
+        <label class="activities-choice" for="activitiesRappelling"><input type="checkbox" name="activities" id="activitiesRappelling" value="Rappelling"/>Rappelling</label>
+        <label class="activities-choice" for="activitiesGiant Ladder"><input type="checkbox" name="activities" id="activitiesGiant Ladder" value="Giant Ladder"/>Giant Ladder</label>
+        <label class="activities-choice" for="activitiesAxe Throwing"><input type="checkbox" name="activities" id="activitiesAxe Throwing" value="Axe Throwing"/>Axe Throwing</label>
+        <label class="activities-choice" for="activitiesOther"><input type="checkbox" name="activities" id="activitiesOther" value="Other sactivities"/>Other activities</label>
       </div>
     </fieldset>
   </div>
@@ -635,11 +640,10 @@
     <div id="val-summary">&#9888;&#65039; Please complete all required fields and confirmations before continuing.</div>
     <div class="payment-placeholder">
       <div class="pay-icon">&#128179;</div>
-      <h3>Registration Fee: $<span id="feeAmount">200</span>.00</h3>
+      <h3>Registration Fee: $<span id="feeAmount">225</span>.00</h3>
       <p>
-        Pay <strong>$200.00 with Zelle</strong>, or <strong>$204.47 with PayPal or a card</strong><br/>
-        The additional $4.47 for PayPal and card payments helps cover transaction processing costs.
-        Choose your payment option after saving your details.
+        Pay <strong>$225.00 with Zelle</strong><br/>
+        Select Zelle after saving your details.
       </p>
       <button type="submit" class="submit-btn">Save details & continue &rarr;</button>
       <p class="submit-note">
@@ -675,7 +679,7 @@
 // Registration service and event settings
 // ============================================================
 const GOOGLE_SHEET_URL = 'https://script.google.com/macros/s/AKfycbxgYFm76FrP8unfpqzFOp1ZNu_ZsC5miA-YSVgS6_4l_uyYBPinvB8mCbI6EoATf3Y/exec';   // from Apps Script "Deploy → Web app"
-const EVENT_PRICE      = '200.00';                        // registration fee in USD
+const EVENT_PRICE      = '225.00';                        // registration fee in USD
 const PAYMENT_VERSION  = 2; // Must match the deployed Apps Script payment options.
 // ============================================================
 
