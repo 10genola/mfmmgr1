@@ -1,10 +1,8 @@
 # MFM registration
 
-Registration: **$200.00 with Zelle** to **giving@mfmnewyork.org**, or **$204.47 with PayPal / debit or credit card** ($200.00 registration + $4.47 processing fee).
+Choose one outdoor activity or **Not Interested** when registering. Pay **$225.00 USD** through **Zelle** to **giving@mfmnewyork.org**, then text a screenshot of your payment to **347-636-1866**. The church confirms payment after matching the transfer in its bank account.
 
-Zelle payments are confirmed by the church after checking bank receipt. A member's payment report does not automatically mark the registration Paid.
-
-Read **SETUP.md** for installation and updates. Deploy the updated Apps Script backend and the updated HTML together; both are required for the new options.
+See **SETUP.md** for installation and updates. Deploy a new version of the existing Apps Script web app before publishing the updated HTML.
 
 - **index.html** — registration form; upload to the static website host.
 - **google-apps-script.js** — backend; paste into Google Apps Script and deploy a new version.

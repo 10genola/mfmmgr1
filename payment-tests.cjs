@@ -62,10 +62,27 @@ function fixture(sheetId = 0) {
   f.transport = ctx.paypal;
   f.ctx = ctx;
   f.advance = ms => now += ms;
-  f.call = (action, n = 1, data = {}) => ctx.doPost({postData:{contents:JSON.stringify({action, token:token(n), paymentVersion:2, ...data})}});
+  f.publicCall = (action, n = 1, data = {}) => ctx.doPost({postData:{contents:JSON.stringify({action, token:token(n), paymentVersion:3, ...data})}});
+  f.call = (action, n = 1, data = {}) => {
+    // These actions are used to exercise and seed registrations from before Zelle-only.
+    if (['createOrder','coordinatorPayment'].includes(action) && !Object.hasOwn(data, 'paymentVersion')) {
+      try { return ctx.withPayment(ctx.hashToken(token(n)), ctx.config(), ctx[action]); }
+      catch (error) { return {ok:false, error:error.message}; }
+    }
+    return f.publicCall(action, n, data);
+  };
   f.row = (n = 1) => rows.find(row => row[C.hash] === ctx.hashToken(token(n)));
+  // Seed a registration saved before the $225 Zelle-only form was released.
   f.register = (n = 1, overrides = {}) => {
-    const result = f.call('register', n, {...fields, ...overrides});
+    const data = {...fields, ...overrides};
+    if (!f.row(n)) {
+      ctx.locked(() => ctx.registrationSheet(ctx.config()));
+      const values = [new Clock().toISOString(), ...ctx.validateRegistration(data, true),
+        'Pending','','','',ctx.Utilities.getUuid(),ctx.hashToken(token(n))];
+      while (values.length < 30) values.push('');
+      sheet.appendRow(values);
+    }
+    const result = f.call('register', n, data);
     assert.equal(result.ok, true, JSON.stringify(result));
     return result;
   };
@@ -119,47 +136,51 @@ function test(name, fn) {
 
 test('registration retries, sibling records, server-owned IDs and status', () => {
   const f = fixture();
-  const first = f.register(1, {paymentStatus:'Paid', registrationId:'fake'});
+  const data = {...fields, activity:'Not Interested'};
+  const first = f.call('register', 1, {...data, paymentStatus:'Paid', registrationId:'fake'});
+  assert.equal(first.ok, true);
   assert.equal(first.paid, false);
   assert.notEqual(first.registrationId, 'fake');
-  assert.equal(f.call('register', 1, fields).registrationId, first.registrationId);
-  assert.notEqual(f.register(2).registrationId, first.registrationId);
+  assert.equal(f.call('register', 1, data).registrationId, first.registrationId);
+  assert.notEqual(f.call('register', 2, data).registrationId, first.registrationId);
   assert.equal(f.rows.length, 3);
   assert.equal(f.call('status', 3).ok, false);
-  assert.equal(f.call('register', 3, {token:[], ...fields}).ok, false);
+  assert.equal(f.call('register', 3, {token:[], ...data}).ok, false);
 });
 
 test('all required fields, enums, types and length limits are validated server-side', () => {
-  for (const field of Object.keys(fields)) {
+  const {zipline, ...details} = fields;
+  const data = {...details, activity:'Archery'};
+  for (const field of Object.keys(details)) {
     for (const bad of ['', ' ', null, [], {}, 42, true, 'x'.repeat(301), 'x\ny']) {
       const f = fixture();
-      assert.equal(f.call('register', 1, {...fields, [field]:bad}).ok, false, field + ': ' + JSON.stringify(bad));
+      assert.equal(f.call('register', 1, {...data, [field]:bad}).ok, false, field + ': ' + JSON.stringify(bad));
       assert.equal(f.rows.length, 1);
     }
   }
-  for (const field of ['gender','grade','tshirt','state','coordinator','waiver','release','zipline']) {
+  for (const field of ['gender','grade','tshirt','state','coordinator','waiver','release']) {
     const f = fixture();
-    assert.equal(f.call('register', 1, {...fields, [field]:'invalid choice'}).ok, false);
+    assert.equal(f.call('register', 1, {...data, [field]:'invalid choice'}).ok, false);
   }
   for (const bad of ['1234', '2125551234 junk', '+1234567890123456']) {
-    assert.equal(fixture().call('register', 1, {...fields, phone:bad}).ok, false);
+    assert.equal(fixture().call('register', 1, {...data, phone:bad}).ok, false);
   }
-  assert.equal(fixture().call('register', 1, {...fields, email:'bad@address'}).ok, false);
+  assert.equal(fixture().call('register', 1, {...data, email:'bad@address'}).ok, false);
 });
 
 test('waiver and release must both be Yes before saving a registration', () => {
   for (const [waiver, release] of [['No','No'],['No','Yes'],['Yes','No']]) {
     const f = fixture();
-    const result = f.call('register', 1, {...fields, waiver, release, sports:[]});
+    const result = f.call('register', 1, {...fields, waiver, release, activity:'Archery'});
     assert.equal(result.ok, false);
     assert.match(result.error, /complete the Retreat Release Waiver forms and select Yes/);
     assert.equal(f.rows.length, 1, 'a declined confirmation cannot save a registration');
     assert.equal(f.orders.size, 0);
   }
-  const f = fixture(); f.register(1, {sports:[]});
+  const f = fixture(); assert.equal(f.call('register', 1, {...fields, activity:'Archery'}).ok, true);
   assert.equal(f.row()[11], 'Yes'); assert.equal(f.row()[12], 'Yes');
   const saved = clone(f.row());
-  assert.equal(f.call('register', 1, {...fields, waiver:'No', release:'No', sports:[]}).ok, false);
+  assert.equal(f.call('register', 1, {...fields, waiver:'No', release:'No', activity:'Archery'}).ok, false);
   assert.deepEqual(clone(f.row()), saved, 'an invalid retry cannot alter a saved confirmation');
 });
 
@@ -171,22 +192,35 @@ test('formula escaping and malformed/oversized requests', () => {
   assert.equal(f.ctx.doPost({postData:{contents:'{'}}).ok, false);
 });
 
-test('outdoor sports accepts every checklist combination, including none, and saves a stable selection', () => {
-  const options=['Basketball','Soccer','Other sports'];
-  for(let mask=0;mask<8;mask++) {
-    const sports=options.filter((_,i)=>mask & (1<<i));
-    const f=fixture();const result=f.register(1,{sports});
-    assert.equal(result.ok,true);assert.equal(f.row()[13],sports.join(', ')||'None selected');
-    assert.equal(f.rows[0][13],'Outdoor Sports');
-    f.create();
-    assert.equal(f.register(1,{sports:[...sports].reverse()}).ok,true,'order of checks does not change the saved details');
+test('a registration requires exactly one listed outdoor activity or Not Interested', () => {
+  const options=['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested'];
+  for (const activity of options) {
+    const f=fixture();const result=f.call('register',1,{...fields,activity});
+    assert.equal(result.ok,true);assert.equal(f.row()[13],activity);
+    assert.equal(f.rows[0][13],'Outdoor Activities');
+    assert.equal(f.call('selectZelle').ok,true);
+    assert.equal(f.call('register',1,{...fields,activity}).ok,true);
     assert.equal(f.rows.length,2);
   }
-  for(const sports of [null,'Basketball',42,{},['Zip line'],['basketball'],['Basketball','Basketball'],[true],['=IMPORTXML("x")'],options.concat('Soccer')]) {
-    const f=fixture();assert.equal(f.call('register',1,{...fields,sports}).ok,false);assert.equal(f.rows.length,1);
+  for (const activity of [undefined,null,'',[],['Archery'],['Archery','Giant Swing'],'Other activities','archery',42,{}]) {
+    const f=fixture();const result=f.call('register',1,{...fields,activity});
+    assert.equal(result.ok,false);assert.match(result.error,/Choose one outdoor activity or Not Interested/);
+    assert.equal(f.rows.length,1);
   }
-  const f=fixture();const data={...fields,sports:[]};delete data.zipline;
-  assert.equal(f.call('register',1,data).ok,true);assert.equal(f.row()[13],'None selected');
+});
+
+test('old outdoor sports headers and selections survive while outdated fresh forms are rejected', () => {
+  const f = fixture(); f.register(1, {sports:['Basketball','Soccer']});
+  f.rows[0][13] = 'Outdoor Sports';
+  delete f.properties.REGISTRATION_TAB_sheet;
+  assert.equal(f.call('status').ok, true);
+  assert.equal(f.rows[0][13], 'Outdoor Activities');
+  assert.equal(f.row()[13], 'Basketball, Soccer');
+  assert.equal(f.call('register', 1, {...fields, paymentVersion:2, sports:['Basketball','Soccer']}).ok, true);
+  const stale = f.call('register', 2, {...fields, paymentVersion:2, sports:[]});
+  assert.equal(stale.ok, false);
+  assert.match(stale.error, /Refresh the page/);
+  assert.equal(f.rows.length, 2);
 });
 
 test('historical zip line answers migrate without moving payment data or organizer notes', () => {
@@ -196,7 +230,7 @@ test('historical zip line answers migrate without moving payment data or organiz
   f.rows[2][C.status]='Paid';f.rows[2][17]='200.00';
   const before=clone(f.rows);
   assert.equal(f.call('status').ok,true);
-  assert.equal(f.rows[0][13],'Outdoor Sports');
+  assert.equal(f.rows[0][13],'Outdoor Activities');
   for(let i=1;i<f.rows.length;i++) {
     assert.equal(f.rows[i][13],'Zip line: '+before[i][13]);
     assert.deepEqual(clone(f.rows[i].slice(0,13)),before[i].slice(0,13));
@@ -209,7 +243,7 @@ test('historical zip line answers migrate without moving payment data or organiz
   f.rows[0][13]='Zipline'; // Interrupted upgrade after values were written.
   delete f.properties.REGISTRATION_TAB_sheet;
   assert.equal(f.call('status').ok,true);assert.equal(f.row()[13],'Zip line: No');
-  assert.equal(f.rows[0][13],'Outdoor Sports');
+  assert.equal(f.rows[0][13],'Outdoor Activities');
 });
 
 test('legacy 23-column sheet is upgraded without changing existing data', () => {
@@ -490,9 +524,11 @@ test('recovery rotates bounded batches and logs failures without stopping other 
 
 test('script lock is released even if SpreadsheetApp.flush fails', () => {
   const f = fixture(); f.flushFailure = true;
-  assert.equal(f.call('register', 1, fields).ok, false);
+  const data = {...fields, activity:'Not Interested'};
+  assert.equal(f.call('register', 1, data).ok, false);
   f.flushFailure = false;
-  assert.equal(f.call('register', 1, fields).ok, true);
+  assert.equal(f.call('register', 1, data).ok, true);
+  assert.equal(f.rows.length, 2);
 });
 
 test('PayPal transport handles empty 204, structured errors, and sanitized auth failures', () => {
@@ -641,6 +677,35 @@ test('upgrade discovers the existing registration header even when another tab i
   assert.equal(f.properties.REGISTRATION_TAB_sheet, '0');
 });
 
+test('explicit Sheet1 tab ID 0 keeps registrations and retries on the existing tab', () => {
+  const target = fixture(0);
+  target.register();
+  const original = clone(target.row());
+  target.rows[0][13] = 'Outdoor Sports';
+  delete target.properties.REGISTRATION_TAB_sheet;
+  target.properties.REGISTRATION_SHEET_ID = '0';
+  const other = fixture(7);
+  other.register();
+  const otherRows = clone(other.rows);
+  target.sheets = [other.sheet, target.sheet];
+
+  const registration = {...fields, activity:'Archery'};
+  const save = target.call('register', 2, registration);
+  assert.equal(save.ok, true);
+  assert.equal(target.call('register', 2, registration).registrationId, save.registrationId);
+  assert.equal(target.row(2)[13], 'Archery');
+  assert.equal(target.rows.length, 3);
+  assert.equal(target.properties.REGISTRATION_TAB_sheet, '0');
+  assert.deepEqual(clone(target.row()), original);
+  assert.deepEqual(clone(other.rows), otherRows);
+
+  target.properties.REGISTRATION_TAB_sheet = '7';
+  const targetRows = clone(target.rows);
+  assert.match(target.call('register', 3, registration).error, /differs from the saved tab/);
+  assert.deepEqual(clone(target.rows), targetRows);
+  assert.deepEqual(clone(other.rows), otherRows);
+});
+
 test('missing or ambiguous registration tabs fail without creating replacement records', () => {
   const f = fixture(); f.register(); const blank = fixture(7);
   f.sheets = [blank.sheet];
@@ -668,18 +733,20 @@ test('corrected details update the same pending record before any checkout start
 
 test('changed details are explicitly rejected once checkout, coordinator reporting, or payment starts', () => {
   for (const stage of ['order','creating','coordinator','zelle','paid','busy']) {
-    const f = fixture(); f.register();
+    const f = fixture();
+    const data = stage === 'zelle' ? {...fields, activity:'Archery'} : fields;
+    f.register(1, data);
     if (stage === 'order' || stage === 'paid') f.create();
     if (stage === 'paid') { f.complete(f.order()); f.call('confirmPayment'); }
     if (stage === 'coordinator') f.call('coordinatorPayment');
     if (stage === 'zelle') f.call('selectZelle');
     if (stage === 'creating') f.row()[C.key] = 'pending-create';
     if (stage === 'busy') { f.row()[C.lease] = 'active'; f.row()[C.until] = Date.now() + 600000; }
-    const result = f.call('register', 1, {...fields, email:'different@example.com'});
+    const result = f.call('register', 1, {...data, email:'different@example.com'});
     assert.equal(result.ok, false, stage);
     assert.match(result.error, /details differ/);
     assert.equal(f.row()[3], fields.email);
-    assert.equal(f.call('register', 1, fields).ok, true);
+    assert.equal(f.call('register', 1, data).ok, true);
   }
 });
 
@@ -700,18 +767,66 @@ test('phone formatting caps local numbers at ten digits and accepts a US country
   assert.equal(ctx.formatPhone(''), '');
 });
 
-test('new quotes separate registration and processing fee; client cannot set the price', () => {
+test('existing registration checkout still uses its server-owned quoted price', () => {
   const f=fixture(); const state=f.register();
-  assert.equal(state.registrationAmount, '200.00'); assert.equal(state.checkoutAmount, '204.47');
-  assert.equal(state.paymentVersion, 2); assert.equal(state.zelleRecipient, 'giving@mfmnewyork.org');
+  assert.equal(state.registrationAmount, '225.00'); assert.equal(state.checkoutAmount, '204.47');
+  assert.equal(state.paymentVersion, 3); assert.equal(state.zelleOnly, false);
+  assert.equal(state.zelleRecipient, 'giving@mfmnewyork.org');
   const order=f.call('createOrder',1,{amount:'0.01', checkoutAmount:'200.00', processingFee:0});
   assert.equal(order.checkoutAmount,'204.47');
   assert.equal(f.order().purchase_units[0].amount.value,'204.47');
   const saved=JSON.parse(f.row()[C.context]); assert.equal(saved.amount,'204.47'); assert.equal(saved.currency,'USD');
+  assert.equal(saved.version, 2);
+});
+
+test('new registrations keep their $225 Zelle quote through retries with no PayPal setup', () => {
+  const f = fixture();
+  for (const key of Object.keys(f.properties).filter(key => key.startsWith('PAYPAL_'))) delete f.properties[key];
+  const data = {...fields, activity:'Archery', amount:'0.01', zelleOnly:false};
+  const saved = f.call('register', 1, data);
+  assert.equal(saved.ok, true);
+  assert.equal(saved.paymentVersion, 3);
+  assert.equal(saved.registrationAmount, '225.00');
+  assert.equal(saved.checkoutAmount, null);
+  assert.equal(saved.zelleOnly, true);
+  assert.equal(f.call('register', 1, {...data, paymentVersion:2, activity:'Not Interested'}).ok, false);
+  assert.equal(f.row()[13], 'Archery');
+  assert.match(f.publicCall('createOrder').error, /accepted through Zelle/);
+  assert.match(f.publicCall('coordinatorPayment').error, /accepted through Zelle/);
+  for (const action of ['selectZelle','status','zellePayment','status']) {
+    const state = f.call(action);
+    assert.equal(state.ok, true);
+    assert.equal(state.registrationAmount, '225.00');
+    assert.equal(state.checkoutAmount, null);
+    assert.equal(state.zelleSelected, true);
+    assert.equal(state.paid, false);
+    assert.equal(state.zelleRecipient, 'giving@mfmnewyork.org');
+    assert.equal(state.zelleScreenshotPhone, '347-636-1866');
+  }
+  assert.equal(f.row()[C.status], 'Zelle');
+  f.ctx.recoverPendingPayments();
+  assert.equal(f.calls.length, 0);
+  assert.equal(f.orders.size, 0);
+});
+
+test('previously selected Zelle keeps its $200 quote and new payment actions use only $225 Zelle', () => {
+  const f = fixture(); f.register(); f.register(2); f.register(3);
+  f.row()[C.status] = 'Zelle Pending';
+  assert.equal(f.call('status').registrationAmount, '200.00');
+  assert.equal(f.call('zellePayment').registrationAmount, '200.00');
+  assert.match(f.publicCall('createOrder', 2).error, /accepted through Zelle/);
+  assert.match(f.publicCall('coordinatorPayment', 2).error, /accepted through Zelle/);
+  assert.equal(f.call('selectZelle', 2).registrationAmount, '225.00');
+  assert.equal(f.call('zellePayment', 2).registrationAmount, '225.00');
+  f.create(3);
+  assert.match(f.publicCall('createOrder', 3).error, /accepted through Zelle/);
+  assert.equal(f.call('selectZelle', 3).registrationAmount, '225.00');
+  assert.equal(f.call('status', 3).registrationAmount, '225.00');
+  assert.equal(f.call('status', 3).checkoutAmount, '204.47', 'keep the historical PayPal quote for reconciliation');
 });
 
 test('older browser versions cannot start checkout at an undisclosed higher price', () => {
-  for (const paymentVersion of [undefined,1,'2',null]) {
+  for (const paymentVersion of [undefined,1,2,'3',null]) {
     const f=fixture(); f.register();
     for (const action of ['createOrder','selectZelle','zellePayment']) {
       assert.match(f.call(action,1,{paymentVersion}).error,/refresh this page/);
@@ -819,8 +934,8 @@ test('Zelle cannot race a capture or downgrade a completed online payment', () =
 
 test('offline reports cannot change each other and manual receipt confirmation stays Paid', () => {
   const f=fixture();f.register();f.call('selectZelle');f.call('zellePayment');
-  assert.equal(f.call('coordinatorPayment').zelleReported,true);assert.equal(f.row()[C.status],'Zelle');
-  f.row()[C.status]='Paid';f.row()[17]='200.00';
+  assert.equal(f.publicCall('coordinatorPayment').ok,false);assert.equal(f.row()[C.status],'Zelle');
+  f.row()[C.status]='Paid';f.row()[17]='225.00';
   for(const action of ['status','selectZelle','zellePayment','createOrder','confirmPayment'])assert.equal(f.call(action).paid,true);
   assert.equal(f.calls.length,0);
   const g=fixture();g.register();g.call('coordinatorPayment');
@@ -873,52 +988,64 @@ async function frontendTests() {
     if (match[1].trim()) new vm.Script(match[1]);
   }
   assert(!html.includes("mode: 'no-cors'"));
-  assert(!html.includes('actions.order.capture'));
+  assert(!html.includes('www.paypal.com/sdk/js'));
+  const activityInputs = [...html.matchAll(/<label class="activities-choice" for="([\w-]+)"><input type="radio" name="activity" id="([\w-]+)" value="([^"]+)" required\/>/g)];
+  assert.equal(activityInputs.length, 8);
+  const options = activityInputs.map(([,label,id,value]) => {
+    assert.equal(label, id);
+    return value;
+  });
+  assert.equal(new Set(activityInputs.map(([, , id]) => id)).size, options.length);
+  assert.match(html, /activity:\s*radio\('activity'\)/);
+  assert.deepEqual(options, ['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested']);
+  const fresh = {registrationId:'REG1', paid:false, paymentVersion:3, registrationAmount:'225.00',
+    zelleRecipient:'giving@mfmnewyork.org', zelleScreenshotPhone:'347-636-1866'};
   function ui(response, initial={}) {
-    const nodes = {}, all=[];
+    const nodes = {}, all = [], actions = [];
     function element() {
-      const el={style:{}, textContent:'', children:[], setAttribute:() => {},
+      const el = {style:{}, textContent:'', children:[], setAttribute:() => {},
         appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
-        remove() { this.removed = true; }, querySelector:selector => nodes[selector] ||= element()};
-      all.push(el);return el;
+        querySelector:selector => nodes[selector] ||= element()};
+      all.push(el);
+      return el;
     }
-    let callbacks;
-    const ctx = {PAYMENT_VERSION:2, document:{getElementById:id => nodes[id] ||= element(), createElement:element},
-      paypal:{Buttons:options => { callbacks = options; return {render:() => Promise.resolve()}; }},
-      api:async () => response};
+    const ctx = {PAYMENT_VERSION:3, EVENT_PRICE:'225.00', document:{getElementById:id => nodes[id] ||= element(), createElement:element},
+      api:async ({action}) => { actions.push(action); return {...fresh, ...response(action)}; }};
     vm.createContext(ctx);
     vm.runInContext(html.slice(html.indexOf('function showSuccessAndPay('), html.indexOf('if (loadRegistrationSession())')), ctx);
-    ctx.showSuccessAndPay({registrationId:'REG1', paid:false,paymentVersion:2,checkoutAmount:'204.47',...initial});
-    return {nodes, callbacks, ctx, find:text=>all.find(el=>el.textContent===text)};
+    ctx.showSuccessAndPay({...fresh, ...initial});
+    return {nodes, actions, find:text=>all.find(el=>el.textContent===text)};
   }
-  const f = ui({paid:true, paidAmount:'204.47',registrationId:'REG1'});
-  await assert.rejects(f.callbacks.createOrder());f.callbacks.onError(Error('Checkout closed'));f.callbacks.onCancel();
-  assert.equal(f.nodes.h2.textContent, 'Registration confirmed');
-  assert.match(f.nodes['paypal-button-container'].children[0].textContent, /Payment verified: \$204.47/);
-  assert.equal(f.find('I have paid my youth coordinator').removed,true);
-  const g = ui({paid:false, coordinatorReported:true, registrationId:'REG1'});
-  await g.callbacks.onApprove();assert.equal(g.nodes.h2.textContent,'Awaiting coordinator verification');
-  assert.equal(g.nodes['paypal-button-container'].children[2].hidden,true);
-  let restarts = 0;
-  const declined = ui({paid:false, retryPayment:true, paymentIssue:'INSTRUMENT_DECLINED', registrationId:'REG1'});
-  await declined.callbacks.onApprove({}, {restart:async () => { restarts++; }});
-  assert.equal(restarts, 1);
-  assert.match(declined.nodes['paypal-button-container'].children[0].textContent, /choose another/i);
-  const pending = ui({paid:false, registrationId:'REG1'});
-  await pending.callbacks.onApprove({}, {restart:async () => { restarts++; }});
-  assert.equal(restarts, 1, 'pending payments must not restart checkout');
-  const zelle=ui({}, {zelleSelected:true,zelleReported:true,zelleRecipient:'giving@mfmnewyork.org'});
-  assert.equal(zelle.callbacks,undefined);assert.equal(zelle.nodes.h2.textContent,'Zelle payment reported');
-  const stale=ui({}, {paymentVersion:undefined});assert.equal(stale.callbacks,undefined);
-  assert.match(stale.nodes['paypal-button-container'].children[0].textContent,/Payments are temporarily unavailable/);
-  assert.notEqual(stale.nodes['paypal-button-container'].children[2].hidden,true);
-  assert.equal(stale.find('Pay with Zelle').disabled,true);
-  assert.equal(stale.find('Pay with PayPal or card').disabled,true);
-  assert(stale.find('$204.47'));assert(stale.find('$200.00'));
-  await stale.find('Pay with Zelle').onclick();
-  assert.match(stale.nodes['paypal-button-container'].children[0].textContent,/Payments are temporarily unavailable/);
+  const modern = ui(action => ({zelleSelected:true, zelleReported:action==='zellePayment'}));
+  assert.equal(modern.find('PayPal or debit / credit card'), undefined);
+  assert.equal(modern.find('I have paid my youth coordinator'), undefined);
+  assert.equal(modern.find(fresh.zelleRecipient), undefined, 'show addresses only after confirming Zelle selection');
+  await modern.find('Pay with Zelle').onclick();
+  assert.equal(modern.nodes.h2.textContent, 'Complete your Zelle payment');
+  assert(modern.find('Send $225.00 with Zelle'));
+  assert(modern.find(fresh.zelleRecipient));
+  assert.equal(modern.find(fresh.zelleScreenshotPhone).href, 'sms:+13476361866');
+  await modern.find('I paid and texted the screenshot').onclick();
+  assert.equal(modern.nodes.h2.textContent, 'Zelle payment reported');
+  assert.deepEqual(modern.actions, ['selectZelle','zellePayment']);
+  const paid = ui(() => ({}), {paid:true, paidAmount:'204.47', registrationAmount:'200.00'});
+  assert.equal(paid.nodes.h2.textContent, 'Registration confirmed');
+  assert.match(paid.nodes['payment-container'].children[0].textContent, /Payment verified: \$204.47/);
+  const coordinator = ui(() => ({}), {coordinatorReported:true, registrationAmount:'200.00'});
+  assert.equal(coordinator.nodes.h2.textContent, 'Awaiting coordinator verification');
+  const processing = ui(() => ({}), {paymentProcessing:true});
+  assert.equal(processing.nodes.h2.textContent, 'Payment processing');
+  await processing.find('Pay with Zelle').onclick();
+  assert.deepEqual(processing.actions, []);
+  const stale = ui(() => ({}), {paymentVersion:2});
+  assert.match(stale.nodes['payment-container'].children[0].textContent, /Payments are temporarily unavailable/);
+  assert.equal(stale.find('Pay with Zelle').disabled, true);
+  const mismatch = ui(() => ({zelleSelected:true, zelleScreenshotPhone:'212-555-5555'}));
+  await mismatch.find('Pay with Zelle').onclick();
+  assert.equal(mismatch.find(fresh.zelleRecipient), undefined);
+  assert.match(mismatch.nodes['payment-container'].children[0].textContent, /payment instructions have changed/);
   passed++;
-  console.log('PASS frontend syntax, payment states, version guard, and PayPal funding restart callbacks');
+  console.log('PASS frontend syntax, required activity, Zelle screenshot and payment state guards');
 }
 frontendTests().then(() => console.log('\n' + passed + ' regression groups passed (including all required-field permutations).'))
   .catch(error => { console.error(error); process.exitCode = 1; });

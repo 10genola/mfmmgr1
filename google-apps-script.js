@@ -3,12 +3,16 @@ const REGISTRATION_AMOUNT = '200.00';
 const PROCESSING_FEE = '4.47';
 const EXPECTED_AMOUNT = '204.47';
 const EXPECTED_CURRENCY = 'USD';
-const PAYMENT_VERSION = 2;
+const PAYMENT_VERSION = 3;
+const PAYPAL_CONTEXT_VERSION = 2;
+const ZELLE_REGISTRATION_AMOUNT = '225.00';
+const ZELLE_CHECKOUT_CONTEXT = 'zelle:' + ZELLE_REGISTRATION_AMOUNT;
 const ZELLE_RECIPIENT = 'giving@mfmnewyork.org';
+const ZELLE_SCREENSHOT_PHONE = '347-636-1866';
 const COLUMNS = [
   'Timestamp', 'First Name', 'Last Name', 'Email', 'Phone', 'Gender', 'Grade',
   'T-Shirt', 'State', 'Has Coordinator', 'Branch Pastor', 'Waiver Done',
-  'Release Done', 'Outdoor Sports', 'Payment Status', 'PayPal Order ID', 'Paid At',
+  'Release Done', 'Outdoor Activities', 'Payment Status', 'PayPal Order ID', 'Paid At',
   'Paid Amount', 'Registration ID', 'Token Hash', 'Capture ID',
   'Last Payment Check', 'Payment Error',
   // Added to the right of the existing 23 columns; existing rows are preserved.
@@ -22,7 +26,9 @@ const COL = {status:14, order:15, paidAt:16, amount:17, id:18, hash:19,
 const PAYMENT_LEASE_MS = 10 * 60 * 1000; // Longer than Apps Script's 6-minute execution limit.
 const CREATE_RETRY_MS = 5 * 60 * 60 * 1000; // Stay inside PayPal's default 6-hour retention.
 const FORM_FIELDS = ['firstName','lastName','email','phone','gender','grade','tshirt',
-  'state','coordinator','pastor','waiver','release','sports'];
+  'state','coordinator','pastor','waiver','release'];
+const OUTDOOR_ACTIVITIES = ['Climbing Towers','Pedal Carts','Archery','Giant Swing',
+  'Rappelling','Giant Ladder','Axe Throwing','Not Interested'];
 const OUTDOOR_SPORTS = ['Basketball','Soccer','Other sports'];
 const STATES = ('Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|' +
   'Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|' +
@@ -36,11 +42,11 @@ function config() {
   const c = {client:p.getProperty('PAYPAL_CLIENT_ID'), secret:p.getProperty('PAYPAL_CLIENT_SECRET'),
     merchant:p.getProperty('PAYPAL_MERCHANT_ID'), sheet:p.getProperty('SPREADSHEET_ID'),
     env:p.getProperty('PAYPAL_ENV'), tab:p.getProperty('REGISTRATION_SHEET_ID')};
-  if (!c.client || !c.secret || !c.merchant || !c.sheet || !['sandbox','live'].includes(c.env)) {
-    throw Error('Payment setup is incomplete. Contact the organizer.');
+  if (!c.sheet) throw Error('Registration spreadsheet setup is incomplete. Contact the organizer.');
+  if (c.client && c.secret && c.merchant && ['sandbox','live'].includes(c.env)) {
+    c.base = c.env === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
+    c.context = c.env + ':' + c.merchant + ':' + c.client;
   }
-  c.base = c.env === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com';
-  c.context = c.env + ':' + c.merchant + ':' + c.client;
   return c;
 }
 
@@ -56,7 +62,7 @@ function locked(fn) {
 
 function matchesRegistrationHeader(header, expected) {
   const normalized = header.slice();
-  if (normalized[13] === 'Zipline') normalized[13] = 'Outdoor Sports';
+  if (['Zipline','Outdoor Sports'].includes(normalized[13])) normalized[13] = COLUMNS[13];
   return JSON.stringify(normalized) === JSON.stringify(expected);
 }
 function registrationSheet(c) {
@@ -64,7 +70,10 @@ function registrationSheet(c) {
   const properties = PropertiesService.getScriptProperties();
   const bindingKey = 'REGISTRATION_TAB_' + c.sheet;
   const pinned = properties.getProperty(bindingKey);
-  const selected = pinned === null || pinned === undefined ? c.tab : pinned;
+  if (c.tab && pinned && c.tab !== pinned) {
+    throw Error('The configured registration tab differs from the saved tab. Contact the organizer to review the existing registrations.');
+  }
+  const selected = c.tab || pinned;
   let s;
   if (selected !== null && selected !== undefined && selected !== '') {
     if (!/^\d+$/.test(String(selected))) throw Error('Invalid registration sheet ID. Contact the organizer.');
@@ -98,8 +107,8 @@ function registrationSheet(c) {
       const activities = range.getValues().map(([value]) => [['Yes','No'].includes(value) ? 'Zip line: '+value : value]);
       range.setValues(activities);
     }
-    s.getRange(1, 14).setValue('Outdoor Sports');
   }
+  if (header[13] !== COLUMNS[13]) s.getRange(1, 14).setValue(COLUMNS[13]);
   if (pinned !== String(s.getSheetId())) properties.setProperty(bindingKey, String(s.getSheetId()));
   return s;
 }
@@ -127,35 +136,51 @@ function clean(value) {
 }
 function registrationState(r) {
   const attempt = captureAttempt(r);
-  return {ok:true, registrationId:r.values[COL.id], paid:r.values[COL.status] === 'Paid',
-    coordinatorReported:r.values[COL.status] === 'Coordinator',
-    zelleSelected:['Zelle Pending','Zelle'].includes(r.values[COL.status]),
-    zelleReported:r.values[COL.status] === 'Zelle',
-    paymentVersion:PAYMENT_VERSION, registrationAmount:REGISTRATION_AMOUNT,
-    checkoutAmount:onlineAmount(r), zelleRecipient:ZELLE_RECIPIENT,
+  const zelleOnly = usesZelleOnly(r);
+  const checkout = zelleOnly ? null : checkoutContext(r);
+  const status = r.values[COL.status];
+  const zelleSelected = ['Zelle Pending','Zelle'].includes(status);
+  const registrationAmount = (checkout && checkout.zelleAmount) ||
+    (!zelleOnly && (zelleSelected || ['Paid','Coordinator'].includes(status)) ? REGISTRATION_AMOUNT : ZELLE_REGISTRATION_AMOUNT);
+  return {ok:true, registrationId:r.values[COL.id], paid:status === 'Paid',
+    coordinatorReported:status === 'Coordinator', zelleSelected, zelleReported:status === 'Zelle',
+    paymentVersion:PAYMENT_VERSION, zelleOnly:zelleOnly,
+    registrationAmount, checkoutAmount:(checkout && checkout.amount) || null,
+    zelleRecipient:ZELLE_RECIPIENT, zelleScreenshotPhone:ZELLE_SCREENSHOT_PHONE,
     paidAmount:r.values[COL.amount] ? String(r.values[COL.amount]) : '',
-    retryPayment:r.values[COL.status] === 'Pending' && attempt.retryRequired,
+    paymentProcessing:status === 'Pending' && Boolean(
+      (r.values[COL.createKey] && !r.values[COL.order]) || (r.values[COL.captureRequested] && !attempt.retryRequired)),
+    retryPayment:status === 'Pending' && attempt.retryRequired,
     paymentIssue:attempt.issue || ''};
 }
 
-// Keep the price with the existing PayPal context rather than adding columns
-// over organizer Notes. Orders started before this release retain their $200 quote.
+// Reuse the checkout context column so organizer Notes can stay in place.
+function usesZelleOnly(r) {
+  const saved = String(r.values[COL.context] || '');
+  if (!saved.startsWith('zelle:')) return false;
+  if (saved !== ZELLE_CHECKOUT_CONTEXT) throw Error('Payment tracking needs organizer review.');
+  return true;
+}
+
+// Preserve both historical PayPal quotes and the original context format.
 function checkoutContext(r) {
+  if (usesZelleOnly(r)) throw Error('This registration uses Zelle.');
   const saved = String(r.values[COL.context] || '');
   if (!saved.startsWith('{')) return {account:saved, amount:
     saved || r.values[COL.order] || r.values[COL.createKey] ? REGISTRATION_AMOUNT : EXPECTED_AMOUNT};
   let value;
   try { value = JSON.parse(saved); } catch (e) { throw Error('Payment tracking needs organizer review.'); }
-  if (!value || value.version !== PAYMENT_VERSION || typeof value.account !== 'string' || !value.account ||
-      value.currency !== EXPECTED_CURRENCY || ![REGISTRATION_AMOUNT, EXPECTED_AMOUNT].includes(value.amount)) {
+  if (!value || value.version !== PAYPAL_CONTEXT_VERSION || typeof value.account !== 'string' || !value.account ||
+      value.currency !== EXPECTED_CURRENCY || ![REGISTRATION_AMOUNT, EXPECTED_AMOUNT].includes(value.amount) ||
+      (value.zelleAmount !== undefined && value.zelleAmount !== ZELLE_REGISTRATION_AMOUNT)) {
     throw Error('Payment tracking needs organizer review.');
   }
   return value;
 }
 function onlineAmount(r) { return checkoutContext(r).amount; }
-function validateRegistration(d) {
+function validateRegistration(d, allowLegacy) {
   const values = {};
-  FORM_FIELDS.filter(key => key !== 'sports').forEach(key => {
+  FORM_FIELDS.forEach(key => {
     const limit = key === 'email' ? 254 : key === 'phone' ? 40 : 100;
     if (typeof d[key] !== 'string' || !d[key].trim() || d[key].trim().length > limit || /[\x00-\x1f\x7f]/.test(d[key])) {
       throw Error('Please provide a valid ' + key + '.');
@@ -176,28 +201,34 @@ function validateRegistration(d) {
   if (values.waiver !== 'Yes' || values.release !== 'Yes') {
     throw Error('Please complete the Retreat Release Waiver forms and select Yes to continue.');
   }
-  if (d.sports !== undefined) {
-    if (!Array.isArray(d.sports) || d.sports.length > OUTDOOR_SPORTS.length ||
-        d.sports.some(sport => !OUTDOOR_SPORTS.includes(sport)) || new Set(d.sports).size !== d.sports.length) {
-      throw Error('Please choose valid outdoor sports.');
-    }
-    values.sports = OUTDOOR_SPORTS.filter(sport => d.sports.includes(sport)).join(', ') || 'None selected';
-  } else if (['Yes','No'].includes(d.zipline)) {
-    // Older open forms remain usable while the website update is deployed.
-    values.sports = 'Zip line: ' + d.zipline;
-  } else throw Error('Please choose valid outdoor sports.');
   // Store the explicit Yes answers; never turn a No into confirmation.
-  return FORM_FIELDS.map(key => clean(values[key]));
+  return [...FORM_FIELDS.map(key => clean(values[key])), selectedActivity(d, allowLegacy)];
+}
+function selectedActivity(d, allowLegacy) {
+  if (OUTDOOR_ACTIVITIES.includes(d.activity)) return d.activity;
+  if (allowLegacy && d.activity === undefined) {
+    if (d.sports === undefined && ['Yes','No'].includes(d.zipline)) return 'Zip line: ' + d.zipline;
+    if (Array.isArray(d.sports) && d.sports.every(sport => OUTDOOR_SPORTS.includes(sport)) &&
+        new Set(d.sports).size === d.sports.length) {
+      return OUTDOOR_SPORTS.filter(sport => d.sports.includes(sport)).join(', ') || 'None selected';
+    }
+  }
+  throw Error('Choose one outdoor activity or Not Interested.');
 }
 function register(d, hash, c) {
   return locked(() => {
     const s = registrationSheet(c);
-    const details = validateRegistration(d);
     let r = rowFor(s, hash);
+    const allowLegacy = r && !usesZelleOnly(r);
+    if (!allowLegacy && d.paymentVersion !== PAYMENT_VERSION) {
+      throw Error('The registration form has changed. Refresh the page before saving your details.');
+    }
+    const details = validateRegistration(d, allowLegacy);
     if (!r) {
       const values = [new Date().toISOString(), ...details,
         'Pending','','','',Utilities.getUuid(),hash,'','',''];
       while (values.length < COLUMNS.length) values.push('');
+      values[COL.context] = ZELLE_CHECKOUT_CONTEXT;
       s.appendRow(values);
       r = rowFor(s, hash);
     } else if (details.some((value, i) => value !== clean(r.values[i + 1]))) {
@@ -207,7 +238,7 @@ function register(d, hash, c) {
         throw Error('The submitted details differ from this saved registration, and checkout has already started. Contact the organizer to correct them.');
       }
       // Correct a lost-response resubmission only before any checkout has started.
-      s.getRange(r.number, 2, 1, FORM_FIELDS.length).setValues([details]);
+      s.getRange(r.number, 2, 1, details.length).setValues([details]);
       r = rowFor(s, hash);
     }
     return registrationState(r);
@@ -263,6 +294,7 @@ function updatePayment(op, change) {
 }
 function assertContext(r, c) {
   const saved = checkoutContext(r);
+  if (!c.context) throw Error('PayPal setup is incomplete. Contact the organizer.');
   if (saved.account && saved.account !== c.context) {
     throw Error('This checkout belongs to a different PayPal configuration. Contact the organizer.');
   }
@@ -395,10 +427,11 @@ function reconcile(op, allowCapture, buyerApproved) {
     order = loadOrder(op, r);
   }
   const state = recordOrder(op, order);
-  state.paymentProcessing = !state.paid && hasPayments(order) && !failedCapture(order);
+  state.paymentProcessing = state.paymentProcessing || (!state.paid && hasPayments(order) && !failedCapture(order));
   return state;
 }
 function coordinatorPayment(op) {
+  if (usesZelleOnly(updatePayment(op))) throw Error('This registration uses Zelle.');
   return selectOfflinePayment(op, 'Coordinator');
 }
 function selectOfflinePayment(op, status) {
@@ -412,6 +445,12 @@ function selectOfflinePayment(op, status) {
     if ((r.values[COL.captureRequested] && !captureAttempt(r).retryRequired) ||
         (r.values[COL.createKey] && !r.values[COL.order])) {
       throw Error('An online payment request is unresolved. Please refresh or contact your youth coordinator before using another payment method.');
+    }
+    if (status === 'Zelle Pending' && !usesZelleOnly(r)) {
+      const checkout = checkoutContext(r);
+      r.values[COL.context] = checkout.account ? JSON.stringify({version:PAYPAL_CONTEXT_VERSION,
+        account:checkout.account, amount:checkout.amount, currency:EXPECTED_CURRENCY,
+        zelleAmount:ZELLE_REGISTRATION_AMOUNT}) : ZELLE_CHECKOUT_CONTEXT;
     }
     r.values[COL.status] = status;
     r.values[COL.checked] = new Date().toISOString();
@@ -435,7 +474,7 @@ function retireOrder(op, order) {
     const history = String(r.values[COL.history] || '').split(',').filter(Boolean);
     history.push(order.id);
     r.values[COL.history] = history.join(',');
-    if (!r.values[COL.context]) r.values[COL.context] = JSON.stringify({version:PAYMENT_VERSION,
+    if (!r.values[COL.context]) r.values[COL.context] = JSON.stringify({version:PAYPAL_CONTEXT_VERSION,
       account:op.config.context, amount:onlineAmount(r), currency:EXPECTED_CURRENCY});
     r.values[COL.order] = '';
     r.values[COL.createKey] = '';
@@ -487,7 +526,7 @@ function createOrder(op) {
       const quotedAmount = onlineAmount(fresh);
       fresh.values[COL.createKey] = fresh.values[COL.history] ? Utilities.getUuid() : 'create-' + fresh.values[COL.id];
       fresh.values[COL.createAt] = new Date().toISOString();
-      fresh.values[COL.context] = JSON.stringify({version:PAYMENT_VERSION, account:op.config.context,
+      fresh.values[COL.context] = JSON.stringify({version:PAYPAL_CONTEXT_VERSION, account:op.config.context,
         amount:quotedAmount, currency:EXPECTED_CURRENCY});
     }
   });
@@ -539,9 +578,8 @@ function doPost(e) {
       if (['createOrder','selectZelle','zellePayment'].includes(d.action) && d.paymentVersion !== PAYMENT_VERSION) {
         throw Error('Payment options have changed. Please refresh this page to view the current amounts.');
       }
+      if (['createOrder','coordinatorPayment'].includes(d.action)) throw Error('Payments are accepted through Zelle.');
       result = withPayment(hash, c, op => {
-        if (d.action === 'createOrder') return createOrder(op);
-        if (d.action === 'coordinatorPayment') return coordinatorPayment(op);
         if (d.action === 'selectZelle') return selectOfflinePayment(op, 'Zelle Pending');
         if (d.action === 'zellePayment') return zellePayment(op);
         return reconcile(op, true, d.action === 'confirmPayment');
