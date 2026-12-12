@@ -923,8 +923,8 @@ function showSuccessAndPay(result) {
       screenshotLink.textContent=state.zelleScreenshotPhone;
       screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
       heading.textContent=state.zelleReported ? 'Zelle payment reported' : 'Complete your Zelle payment';
-      intro.textContent=state.zelleReported ? 'Thank you for letting us know.' : 'Please follow the instructions below to send your registration payment.';
-      message.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'If you already paid, text the screenshot before confirming below.';
+      intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'Please follow the instructions below to send your registration payment.';
+      message.textContent=state.zelleReported ? 'Send screenshot of payment to '+state.zelleScreenshotPhone : 'If you already paid, text the screenshot before confirming below.';
     }
   }
   async function zelleAction(action, pendingText) {
