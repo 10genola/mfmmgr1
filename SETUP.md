@@ -4,7 +4,7 @@ Family checkout combines **$225.00 USD per child** into one Zelle payment. Earli
 
 ## Updating your existing deployment
 
-Deploy the updated Apps Script web app before publishing the HTML to enable family checkout and payment codes.
+Deploy the updated Apps Script web app before publishing the HTML to enforce one activity selection per section when registrations are saved.
 
 1. Open your existing Google Apps Script project.
 2. Replace the contents of your existing code file and save. The standalone **Code.gs** and **MFMRegistration.gs** in the deployment ZIP contain the same code. For a project configured with Script Properties, use **google-apps-script.js**.
@@ -16,7 +16,7 @@ Deploy the updated Apps Script web app before publishing the HTML to enable fami
 
 ## Registering a family
 
-Use **Add another participant** before paying. The form supports up to 10 participants. Complete all required fields for each child and select at least one option in each activity section. You can select multiple activities or choose **Not Interested** by itself in that section.
+Use **Add another adult/child** before paying. The form supports up to 10 participants. Complete all required fields for each child and select exactly one option in each activity section. **Not Interested** counts as a selection in either section.
 
 | Section | Options |
 | --- | --- |
@@ -65,11 +65,13 @@ Open http://127.0.0.1:8090/ . For public use, upload `index.html` to an HTTPS st
 
 ## Zelle payments
 
-After saving the form or reopening a saved unpaid registration, the page automatically displays three steps when the server records **Zelle Pending**.
+After saving or reopening an unpaid family checkout, the page displays three steps when the server records **Zelle Pending**.
 
-1. Send the full amount shown through Zelle to **giving@mfmnewyork.org**. Copy the short **Family Payment Code** into the Zelle memo. A single combined transfer covers every participant on the form.
-2. Text a payment screenshot and the short payment code to **347-636-1866**. One screenshot is required for each transfer. One combined transfer needs one screenshot for the entire family.
-3. Confirm the screenshot was sent, then report payment. The church checks the transfer in its bank account before confirming the registrations.
+1. Use **Copy Zelle memo** in the highlighted first step to copy the **Family Payment Code**.
+2. Send the full amount shown through Zelle to **giving@mfmnewyork.org**. Enter the short code in the Zelle memo before sending. A single combined transfer covers every participant on the form.
+3. Text a payment screenshot and the short payment code to **347-636-1866**. One screenshot is required for each transfer. One combined transfer needs one screenshot for the entire family.
+
+Confirm the screenshot was sent, then report payment. The church checks the transfer in its bank account before confirming the registrations.
 
 Earlier individual registrations continue to use their displayed registration reference. Refresh any previously opened payment page to load the required screenshot confirmation before reporting payment.
 
@@ -93,7 +95,7 @@ Earlier coordinator reports remain in **Coordinator** status while the church ve
 
 Point a test copy of **index.html** at a sandbox Apps Script deployment backed by a test spreadsheet. Use separate sandbox buyer and recipient accounts for earlier PayPal checkouts. For the Zelle steps, simulate reporting a transfer in the form.
 
-1. Add a second participant. Check that each child's required fields, activity groups, and waiver are validated. Select multiple activities in one section, then verify that selecting **Not Interested** clears the other choices in that section.
+1. Add a second participant. Check that each child needs one selection per activity section and a completed waiver. Verify that choosing another option, including **Not Interested**, replaces the choice in its own section.
 2. Submit the form and verify two participant rows with the same **Family Payment Code**, the correct activity selections in column N, and a **$450.00** family total. Refresh or retry the save and verify the same rows and payment code.
 3. Verify both rows reach **Zelle Pending** and the page displays the combined Zelle payment instructions. Confirm the page requires the screenshot acknowledgment before reporting payment. Simulate reporting the payment and verify **Zelle** for both rows. Mark the two test rows **Paid** and confirm the page updates after refreshing.
 4. Restore earlier sandbox records. Verify a selected or reported Zelle payment retains its **$200.00** amount, a coordinator report retains **Coordinator** status, and an unstarted registration automatically receives the current **$225.00** Zelle instructions. Verify an unresolved earlier online payment keeps the Zelle instructions hidden. For an existing approved PayPal order, verify recovery records the original amount and a matching capture.

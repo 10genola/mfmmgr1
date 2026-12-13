@@ -56,19 +56,17 @@ async function openForm(browser, options = {}) {
   await page.goto(origin);
   return {page, context, f, requests, errors, dialogs, paypalRequests};
 }
-async function fillForm(page, email = 'parent@example.com', activities1 = ['Climbing Towers'], activities2 = ['Basketball'],
-  {firstName='One',lastName='Camper'} = {}) {
+function chooseActivity(page, section, name) {
+  return page.locator('#activities'+section+'Group').getByRole('radio',{name,exact:true}).check();
+}
+async function fillForm(page, {activity1='Climbing Towers',activity2='Basketball',firstName='One'} = {}) {
   await page.locator('#firstName').fill(firstName);
-  await page.locator('#lastName').fill(lastName);
-  await page.locator('#email').fill(email);
+  await page.locator('#lastName').fill('Camper');
+  await page.locator('#email').fill('parent@example.com');
   await page.locator('#phone').fill('+1 (212) 555-1234');
   for (const id of ['gFemale','sM','coordYes','wYes']) await page.locator('label[for="' + id + '"]').click();
-  for (const activity of activities1) {
-    await page.locator('#activities1Group').getByRole('checkbox',{name:activity,exact:true}).check();
-  }
-  for (const activity of activities2) {
-    await page.locator('#activities2Group').getByRole('checkbox',{name:activity,exact:true}).check();
-  }
+  if (activity1) await chooseActivity(page,1,activity1);
+  if (activity2) await chooseActivity(page,2,activity2);
   await page.locator('#grade').selectOption('8th');
   await page.locator('#state').selectOption('New York');
   await page.locator('#pastor').selectOption({index:1});
@@ -161,16 +159,15 @@ async function run() {
         assert.equal(await page.locator('input[name="' + name + '"]:checked').count(), 1);
       }
     });
-    await test('both retreat activity groups require a choice and support multiple selections or Not Interested', async open => {
+    await test('both retreat activity groups require one choice, including Not Interested', async open => {
       const {page,f,requests} = await open();
-      await fillForm(page,undefined,[],[]);
+      await fillForm(page,{activity1:null,activity2:null});
       const first = page.getByRole('group',{name:/^retreat activities 1$/i});
       const second = page.getByRole('group',{name:/^retreat activities 2$/i});
-      const choice = (group,name) => group.getByRole('checkbox',{name,exact:true});
-      const selected = group => group.getByRole('checkbox',{checked:true}).evaluateAll(inputs => inputs.map(input => input.value));
-      assert.deepEqual(await first.getByRole('checkbox').evaluateAll(inputs => inputs.map(input => input.value)),
+      const selected = group => group.getByRole('radio',{checked:true}).evaluateAll(inputs => inputs.map(input => input.value));
+      assert.deepEqual(await first.getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value)),
         ['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested']);
-      assert.deepEqual(await second.getByRole('checkbox').evaluateAll(inputs => inputs.map(input => input.value)),
+      assert.deepEqual(await second.getByRole('radio').evaluateAll(inputs => inputs.map(input => input.value)),
         ['Basketball','Soccer','Volleyball','Chess','Checkers','Not Interested']);
       for (const group of [first,second]) {
         assert.equal(await group.evaluate(el => getComputedStyle(el).borderTopWidth),'0px');
@@ -183,42 +180,36 @@ async function run() {
       assert.equal(await second.locator('.field-error').isVisible(),true);
       assert.equal(await page.evaluate(() => document.activeElement.value),'Climbing Towers');
       await page.keyboard.press('Space');
-      await choice(first,'Archery').check();
-      assert.deepEqual(await selected(first),['Climbing Towers','Archery']);
+      assert.deepEqual(await selected(first),['Climbing Towers']);
+      await page.keyboard.press('ArrowRight');
+      assert.deepEqual(await selected(first),['Pedal Carts']);
       await submit.click();
       assert.equal(requests.length,0);
       assert.equal(await first.locator('.field-error').isVisible(),false);
       assert.equal(await second.locator('.field-error').isVisible(),true);
       assert.equal(await page.evaluate(() => document.activeElement.value),'Basketball');
-      await choice(second,'Volleyball').check();
-      await choice(second,'Chess').check();
-      await choice(first,'Not Interested').check();
+      await page.keyboard.press('Space');
+      await page.keyboard.press('ArrowRight');
+      assert.deepEqual(await selected(second),['Soccer']);
+      await chooseActivity(page,1,'Not Interested');
       assert.deepEqual(await selected(first),['Not Interested']);
-      assert.deepEqual(await selected(second),['Volleyball','Chess']);
-      await choice(first,'Archery').check();
+      assert.deepEqual(await selected(second),['Soccer']);
+      await chooseActivity(page,1,'Archery');
       assert.deepEqual(await selected(first),['Archery']);
-      await choice(second,'Not Interested').check();
+      await chooseActivity(page,2,'Not Interested');
       assert.deepEqual(await selected(second),['Not Interested']);
       assert.deepEqual(await selected(first),['Archery']);
-      await choice(second,'Volleyball').check();
-      await choice(second,'Chess').check();
-      assert.deepEqual(await selected(second),['Volleyball','Chess']);
-      await choice(first,'Archery').uncheck();
-      await submit.click();
-      assert.equal(requests.length,0);
-      assert.equal(await first.locator('.field-error').isVisible(),true);
-      assert.equal(await second.locator('.field-error').isVisible(),false);
-      await choice(first,'Archery').check();
-      await choice(first,'Climbing Towers').check();
+      await chooseActivity(page,2,'Chess');
+      assert.deepEqual(await selected(second),['Chess']);
       await save(page);
       assert.deepEqual(requests.map(r=>r.action),['register']);
       assert.equal(requests[0].registrants.length,1);
-      assert.deepEqual(requests[0].registrants[0].activities1,['Climbing Towers','Archery']);
-      assert.deepEqual(requests[0].registrants[0].activities2,['Volleyball','Chess']);
+      assert.deepEqual(requests[0].registrants[0].activities1,['Archery']);
+      assert.deepEqual(requests[0].registrants[0].activities2,['Chess']);
       assert.equal(Object.hasOwn(requests[0],'activity'),false);
-      assert.equal((await row(f))[13],'Retreat Activities 1: Climbing Towers, Archery | Retreat Activities 2: Volleyball, Chess');
+      assert.equal((await row(f))[13],'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
       await page.goto(origin);
-      await fillForm(page,undefined,['Not Interested'],['Not Interested']);
+      await fillForm(page,{activity1:'Not Interested',activity2:'Not Interested'});
       await save(page);
       const last = requests.filter(r => r.action === 'register').at(-1);
       assert.deepEqual(last.registrants[0].activities1,['Not Interested']);
@@ -356,14 +347,14 @@ async function run() {
       const instructions = page.locator('.payment-option').filter({has:page.getByRole('heading',{name:'What to do next',exact:true})});
       assert.equal(await instructions.isVisible(),true);
       const steps = instructions.locator('ol > li');
-      assert.equal(await steps.count(),2);
-      assert.match(await steps.nth(0).textContent(),/\$225\.00/);
-      assert.match(await steps.nth(0).textContent(),/giving@mfmnewyork\.org/);
+      assert.equal(await steps.count(),3);
       assert.match(await steps.nth(0).textContent(),/memo/i);
+      assert.match(await steps.nth(1).textContent(),/\$225\.00/);
+      assert.match(await steps.nth(1).textContent(),/giving@mfmnewyork\.org/);
       assert.equal(await screenshotLink.isVisible(),true);
       assert.equal(await screenshotLink.getAttribute('href'),'sms:+13476361866');
-      assert.match(await steps.nth(1).textContent(),/text.{0,16}screenshot/i);
-      assert.equal(await steps.nth(1).getByRole('link',{name:screenshotPhone,exact:true}).count(),1);
+      assert.match(await steps.nth(2).textContent(),/text.{0,16}screenshot/i);
+      assert.equal(await steps.nth(2).getByRole('link',{name:screenshotPhone,exact:true}).count(),1);
       const reportButton = instructions.getByRole('button',{name:'I paid and texted the screenshot',exact:true});
       assert.equal(await reportButton.isVisible(),true);
       assert.equal(await reportButton.isDisabled(),true);
@@ -378,7 +369,7 @@ async function run() {
       if(process.env.SCREENSHOT_DIR) await page.locator('#success-msg').screenshot({path:path.join(process.env.SCREENSHOT_DIR,'zelle-mobile.png')});
       await page.reload();await page.getByRole('heading',{name:'Complete your Zelle payment',exact:true}).waitFor();
       assert.equal(await instructions.isVisible(),true);
-      assert.match(await steps.nth(0).textContent(),/\$225\.00/);
+      assert.match(await steps.nth(1).textContent(),/\$225\.00/);
       assert.equal(await screenshotLink.isVisible(),true);
       assert.equal(await paymentCode(page).textContent(),code);
       assert.deepEqual(requests.map(r => r.action),['register','status']);
@@ -399,8 +390,13 @@ async function run() {
     });
     await test('two participants share one Zelle payment and one screenshot report', async open => {
       const {page,f,requests}=await open();
-      await fillForm(page);
-      const addParticipant=page.getByRole('button',{name:'Add another participant',exact:true});
+      await fillForm(page,{activity2:null});
+      const addParticipant=page.getByRole('button',{name:'Add another adult/child',exact:true});
+      await addParticipant.click();
+      assert.equal(await page.locator('#err-activities2').isVisible(),true);
+      assert.equal(await page.locator('#family-summary').isVisible(),false);
+      assert.equal(requests.length,0);
+      await chooseActivity(page,2,'Basketball');
       await addParticipant.click();
       await page.getByText('One Camper',{exact:true}).waitFor();
       assert.equal(await page.locator('#firstName').inputValue(),'');
@@ -410,8 +406,15 @@ async function run() {
       await page.locator('#firstName').fill('Two');
       await checkoutButton(page).click();
       assert.equal(await page.locator('#err-lastName').isVisible(),true);
+      assert.equal(await page.locator('#err-activities1').isVisible(),true);
+      assert.equal(await page.locator('#err-activities2').isVisible(),true);
       assert.equal(requests.length,0);
-      await fillForm(page,undefined,['Archery'],['Chess'],{firstName:'Two'});
+      await fillForm(page,{activity1:null,activity2:'Chess',firstName:'Two'});
+      await checkoutButton(page).click();
+      assert.equal(await page.locator('#err-activities1').isVisible(),true);
+      assert.equal(await page.locator('#err-activities2').isVisible(),false);
+      assert.equal(requests.length,0);
+      await chooseActivity(page,1,'Archery');
       await save(page);
       assert.deepEqual(requests.map(r=>r.action),['register']);
       assert.deepEqual(requests[0].registrants.map(r=>r.firstName),['One','Two']);
@@ -424,13 +427,37 @@ async function run() {
       const label = await paymentCode(page).textContent();
       assert.match(label,/^Family payment code: MFM-[A-Z0-9]{6}$/i);
       const code = label.match(/MFM-[A-Z0-9]{6}/i)[0];
-      assert.match(await page.locator('.payment-option ol > li').first().textContent(),/\$450\.00/);
-      await page.getByRole('button',{name:'Copy Zelle memo',exact:true}).click();
-      await page.waitForFunction(async paymentCode => (await navigator.clipboard.readText()).includes(paymentCode),code);
+      const steps = page.locator('.payment-steps > li');
+      assert.equal(await steps.count(),3);
+      const memo = steps.nth(0);
+      assert.equal(await memo.evaluate(el=>el.classList.contains('zelle-memo')),true);
+      assert.equal(await memo.getByText(`Enter ${code} in the Zelle memo.`,{exact:true}).isVisible(),true);
+      assert.equal(await memo.evaluate(el => getComputedStyle(el).backgroundColor),'rgb(245, 227, 165)');
+      const transferStep = steps.nth(1);
+      assert.equal(await transferStep.textContent(),
+        'Send $450.00 with Zelle in your bank’s app to giving@mfmnewyork.org. Add the code from step 1 to your bank app’s Zelle memo before sending.');
+      await memo.getByRole('button',{name:'Copy Zelle memo',exact:true}).click();
+      await page.waitForFunction(async paymentCode => (await navigator.clipboard.readText())===paymentCode,code);
       assert.equal(await page.getByText('Screenshot required',{exact:true}).isVisible(),true);
       assert.equal(await page.getByText('One screenshot of the combined payment covers everyone listed above.',
         {exact:true}).isVisible(),true);
-      assert.equal(await page.getByRole('link',{name:screenshotPhone,exact:true}).getAttribute('href'),'sms:+13476361866');
+      const screenshotStep = steps.nth(2);
+      assert.equal(await screenshotStep.getByRole('link',{name:screenshotPhone,exact:true}).getAttribute('href'),'sms:+13476361866');
+      assert.equal(await screenshotStep.locator('p').first().textContent(),
+        `Text a screenshot of your completed Zelle payment to ${screenshotPhone}. Include ${code} in your text so we can match your payment.`);
+      for (const step of [memo,screenshotStep]) {
+        const reference = step.locator('strong.zelle-reference');
+        assert.equal(await reference.isVisible(),true);
+        assert.equal(await reference.textContent(),code);
+        const referenceStyle = await reference.evaluate(el => {
+          const style = getComputedStyle(el);
+          const bodySize = parseFloat(getComputedStyle(el.parentElement).fontSize);
+          return {fontWeight:style.fontWeight, decoration:style.textDecorationLine, sizeRatio:parseFloat(style.fontSize)/bodySize};
+        });
+        assert.equal(referenceStyle.fontWeight,'700');
+        assert.equal(referenceStyle.decoration,'underline');
+        assert(Math.abs(referenceStyle.sizeRatio-1.35)<0.01);
+      }
       await page.reload();
       await page.getByRole('heading',{name:'Complete your Zelle payment',exact:true}).waitFor();
       assert.deepEqual(await participants.allTextContents(),['One Camper','Two Camper']);
@@ -459,7 +486,7 @@ async function run() {
     await test('a participant saved to the list can check out without filling another draft', async open => {
       const {page,f,requests}=await open();
       await fillForm(page);
-      await page.getByRole('button',{name:'Add another participant',exact:true}).click();
+      await page.getByRole('button',{name:'Add another adult/child',exact:true}).click();
       await page.getByText('One Camper',{exact:true}).waitFor();
       assert.equal(await page.locator('#firstName').inputValue(),'');
       assert.equal(requests.length,0);
@@ -467,7 +494,7 @@ async function run() {
       assert.equal(requests[0].registrants.length,1);
       assert.equal(f.rows.length,2);
       assert.match(await paymentCode(page).textContent(),/^Payment code:/i);
-      assert.match(await page.locator('.payment-option ol > li').first().textContent(),/\$225\.00/);
+      assert.match(await page.locator('.payment-steps > li').nth(1).textContent(),/\$225\.00/);
     });
     await test('a failed legacy payment selection offers a retry before showing any transfer instructions', async open => {
       const f=fixture(); f.register();

@@ -16,7 +16,7 @@ const activityOptions = {
 const defaultActivities = {activities1:['Archery'],activities2:['Chess']};
 const familyRegistrants = () => [
   {...fields, ...defaultActivities},
-  {...fields, firstName:'Two', grade:'10th', activities1:['Giant Swing','Climbing Towers'], activities2:['Soccer']}
+  {...fields, firstName:'Two', grade:'10th', activities1:['Giant Swing'], activities2:['Soccer']}
 ];
 const token = n => n.toString(16).padStart(64, '0');
 const C = {status:14, order:15, id:18, hash:19, capture:20, checked:21, error:22,
@@ -100,8 +100,8 @@ function fixture(sheetId = 0) {
     const data = {...fields, ...overrides};
     if (!f.row(n)) {
       ctx.locked(() => ctx.registrationSheet(ctx.config()));
-      const savedActivity = ctx.legacySelectedActivity(data, true);
-      const values = [new Clock().toISOString(), ...ctx.validateRegistration(data, true, savedActivity),
+      const savedRow = {values:{13:ctx.legacySelectedActivity(data, true)}};
+      const values = [new Clock().toISOString(), ...ctx.validateRegistration(data, true, savedRow),
         'Pending','','','',ctx.Utilities.getUuid(),ctx.hashToken(token(n))];
       while (values.length < 30) values.push('');
       sheet.appendRow(values);
@@ -206,7 +206,7 @@ test('one family save writes each participant together with the same server-gene
   assert.deepEqual(family.map(row => row[C.status]), ['Zelle Pending','Zelle Pending']);
   assert.deepEqual(family.map(row => row.slice(1, 3)), [['One','Camper'],['Two','Camper']]);
   assert.equal(family[0][13], 'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
-  assert.equal(family[1][13], 'Retreat Activities 1: Climbing Towers, Giant Swing | Retreat Activities 2: Soccer');
+  assert.equal(family[1][13], 'Retreat Activities 1: Giant Swing | Retreat Activities 2: Soccer');
   assert.equal(new Set(family.map(row => row[C.id])).size, family.length);
   assert.equal(f.publicCall('status', 1).familyPaymentCode, saved.familyPaymentCode);
   assert.equal(f.publicCall('selectZelle', 1).familyPaymentCode, saved.familyPaymentCode);
@@ -254,8 +254,7 @@ test('exact family submission retries reuse the same payment code and reject cha
   const saved = f.publicCall('register', 1, {registrants});
   assert.equal(saved.ok, true, JSON.stringify(saved));
   const snapshot = clone(f.rows);
-  const reorderedActivity = [{...registrants[0]}, {...registrants[1], activities1:['Climbing Towers','Giant Swing']}];
-  assert.equal(f.publicCall('register', 1, {registrants:reorderedActivity}).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('register', 1, {registrants:clone(registrants)}).familyPaymentCode, saved.familyPaymentCode);
   for (const changed of [[registrants[0]], [...registrants, {...registrants[0], firstName:'Third'}],
     [registrants[0], {...registrants[1], firstName:'Changed'}]]) {
     assert.equal(f.publicCall('register', 1, {registrants:changed}).ok, false);
@@ -266,13 +265,34 @@ test('exact family submission retries reuse the same payment code and reject cha
   assert.deepEqual(clone(f.rows), snapshot);
 });
 
+test('a family saved with multiple choices can retry only with the same participant details', () => {
+  const f = fixture();
+  const registrants = familyRegistrants();
+  const saved = f.publicCall('register', 1, {registrants});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const family = f.familyRows(saved.familyPaymentCode);
+  family[1][13] = 'Retreat Activities 1: Climbing Towers, Giant Swing | Retreat Activities 2: Soccer, Chess';
+  const snapshot = clone(f.rows);
+  const historical = [registrants[0], {...registrants[1], activities1:['Giant Swing','Climbing Towers'],
+    activities2:['Chess','Soccer']}];
+  assert.equal(f.publicCall('status', 1).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('register', 1, {registrants:historical}).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('register', 2, {registrants:historical}).ok, false);
+  assert.equal(f.publicCall('register', 1, {registrants:[historical[0], {...historical[1], grade:'11th'}]}).ok, false);
+  assert.equal(f.publicCall('register', 1, {registrants:[historical[0], {...historical[1], activities2:['Chess']}]}).ok, false);
+  assert.equal(f.publicCall('register', 1, {registrants:[{...historical[0], firstName:'Changed'}, historical[1]]}).ok, false);
+  assert.deepEqual(clone(f.rows), snapshot);
+});
+
 test('one invalid participant leaves the entire family unsaved', () => {
   const f = fixture();
   const registrants = familyRegistrants();
   f.register(9);
   const existing = clone(f.row(9).slice(0, 30));
   for (const invalid of [null, [], {}, 'One Camper', [null], [registrants[0], 42],
-    [registrants[0], {...registrants[1], activities2:[]}], [registrants[0], {...registrants[1], waiver:'No'}]]) {
+    [registrants[0], {...registrants[1], activities2:[]}], [registrants[0], {...registrants[1], waiver:'No'}],
+    [registrants[0], {...registrants[1], activities1:['Archery','Giant Swing']}],
+    [registrants[0], {...registrants[1], activities2:['Basketball','Soccer']}]]) {
     const result = f.publicCall('register', 1, {registrants:invalid});
     assert.equal(result.ok, false, JSON.stringify(invalid));
     assert.equal(f.rows.length, 2);
@@ -393,27 +413,37 @@ test('each activity section accepts its listed choices and Not Interested', () =
   }
 });
 
-test('multiple selections have a canonical order during retries', () => {
+test('earlier saved multiple selections can be replayed without changing a pending record', () => {
   const f = fixture();
-  const data = {...fields, activities1:['Archery','Climbing Towers'], activities2:['Checkers','Basketball']};
-  const result = f.call('register', 1, data);
+  const result = f.call('register', 1, {...fields, ...defaultActivities});
   assert.equal(result.ok, true);
-  assert.equal(f.row()[13], 'Retreat Activities 1: Climbing Towers, Archery | Retreat Activities 2: Basketball, Checkers');
-  assert.equal(f.call('selectZelle').ok, true);
-  const reordered = {...data, activities1:['Climbing Towers','Archery'], activities2:['Basketball','Checkers']};
-  assert.equal(f.call('register', 1, reordered).registrationId, result.registrationId);
-  assert.equal(f.rows.length, 2);
+  f.row()[13] = 'Retreat Activities 1: Climbing Towers, Archery | Retreat Activities 2: Basketball, Checkers';
+  const before = clone(f.rows);
+  const data = {...fields, activities1:['Archery','Climbing Towers'], activities2:['Checkers','Basketball']};
+  assert.equal(f.call('status').registrationId, result.registrationId);
+  assert.equal(f.call('register', 1, data).registrationId, result.registrationId);
+  assert.match(f.call('register', 1, {...data, firstName:'Changed'}).error, /Choose exactly one .*Retreat Activities 1/);
+  assert.match(f.call('register', 1, {...data, activities2:['Basketball']}).error, /Choose exactly one .*Retreat Activities 1/);
+  assert.match(f.call('register', 2, data).error, /Choose exactly one .*Retreat Activities 1/);
+  assert.deepEqual(clone(f.rows), before);
 });
 
-test('both activity sections are required and reject invalid or mixed opt-out selections', () => {
-  for (const [group, own, other] of [['activities1','Archery','Chess'], ['activities2','Chess','Archery']]) {
-    for (const invalid of [undefined,null,'',[],own,[other],['Other activities'],[42],{},[own,own],[own,'Not Interested']]) {
+test('both activity sections require exactly one valid selection', () => {
+  for (const [group, own, second, other] of [['activities1','Archery','Giant Swing','Chess'],
+    ['activities2','Chess','Soccer','Archery']]) {
+    for (const invalid of [undefined,null,'',[],own,[other],['Other activities'],[42],{},[own,own],[own,'Not Interested'],[own,second]]) {
       const f = fixture();
       const result = f.call('register', 1, {...fields, ...defaultActivities, [group]:invalid});
       assert.equal(result.ok, false, group + ': ' + JSON.stringify(invalid));
       assert.match(result.error, new RegExp('Retreat Activities '+group.slice(-1)));
       assert.equal(f.rows.length, 1);
     }
+    const f = fixture();
+    assert.equal(f.call('register', 1, {...fields, ...defaultActivities}).ok, true);
+    const before = clone(f.rows);
+    assert.match(f.call('register', 1, {...fields, ...defaultActivities, [group]:[own,second]}).error,
+      new RegExp('Choose exactly one .*Retreat Activities '+group.slice(-1)));
+    assert.deepEqual(clone(f.rows), before);
   }
 });
 
@@ -1225,7 +1255,7 @@ async function frontendTests() {
   }
   assert(!html.includes("mode: 'no-cors'"));
   assert(!html.includes('www.paypal.com/sdk/js'));
-  const activityInputs = [...html.matchAll(/<label class="activities-choice" for="([\w-]+)">\s*<input type="checkbox" name="(activities[12])" id="([\w-]+)" value="([^"]+)"\s*\/>/g)];
+  const activityInputs = [...html.matchAll(/<label class="activities-choice" for="([\w-]+)">\s*<input type="radio" name="(activities[12])" required id="([\w-]+)" value="([^"]+)"\s*\/>/g)];
   for (const [,label,,id] of activityInputs) assert.equal(label, id);
   assert.equal(new Set(activityInputs.map(([, , ,id]) => id)).size, activityInputs.length);
   for (const [group, options] of Object.entries(activityOptions)) {
@@ -1267,6 +1297,7 @@ async function frontendTests() {
   assert.equal(modern.nodes.h2.textContent, 'Complete your Zelle payment');
   assert.equal(modern.instructions.hidden, false);
   const checklist = modern.instructions.children.find(el=>el.tag==='ol');
+  assert.equal(checklist.children.length, 2);
   assert.equal(checklist.children[0].children[0].textContent, 'Send $225.00 with Zelle in your bank’s app to ');
   assert.equal(checklist.children[1].children[0].textContent, 'Screenshot required');
   assert.equal(checklist.children[1].children[1].textContent, 'Text a screenshot of your completed Zelle payment to ');
@@ -1295,16 +1326,40 @@ async function frontendTests() {
   assert(family.find('Family payment code: MFM-A1B2C3'));
   assert(family.find('One Camper'));
   assert(family.find('Two Camper'));
-  assert(family.find('Send $450.00 with Zelle in your bank’s app to '));
-  assert(family.find('. Enter MFM-A1B2C3 in the Zelle memo.'));
+  const familySteps = family.instructions.children.find(el=>el.tag==='ol');
+  assert.equal(familySteps.children.length, 3);
+  const [memoStep, transferStep, screenshotStep] = familySteps.children;
+  const textOf = el => el.textContent + el.children.map(textOf).join('');
+  assert.equal(memoStep.className, 'zelle-memo');
+  const memoInstructions = memoStep.children.find(el=>el.tag==='p');
+  assert.equal(textOf(memoInstructions), 'Enter MFM-A1B2C3 in the Zelle memo.');
+  const copyMemo = memoStep.children.find(el=>el.tag==='button');
+  assert.equal(copyMemo.textContent, 'Copy Zelle memo');
+  assert.equal(textOf(transferStep),
+    'Send $450.00 with Zelle in your bank’s app to giving@mfmnewyork.org. Add the code from step 1 to your bank app’s Zelle memo before sending.');
+  const screenshotInstructions = screenshotStep.children.find(el=>el.tag==='p');
+  for (const paragraph of [memoInstructions, screenshotInstructions]) {
+    const reference = paragraph.children.find(el=>el.className==='zelle-reference');
+    assert.equal(reference.tag, 'strong');
+    assert.equal(reference.textContent, familyState.familyPaymentCode);
+  }
+  assert.equal(textOf(screenshotInstructions),
+    'Text a screenshot of your completed Zelle payment to 347-636-1866. Include MFM-A1B2C3 in your text so we can match your payment.');
+  const referenceStyle = html.match(/\.zelle-reference\s*\{([^}]+)\}/)?.[1] || '';
+  assert.match(referenceStyle, /font-size:\s*1\.35em\s*;/);
+  assert.match(referenceStyle, /font-weight:\s*700\s*;/);
+  assert.match(referenceStyle, /text-decoration:\s*underline\s*;/);
   assert(family.find('One screenshot of the combined payment covers everyone listed above.'));
-  await family.find('Copy Zelle memo').onclick();
+  await copyMemo.onclick();
   assert.deepEqual(family.copied, ['MFM-A1B2C3']);
   assert.deepEqual(family.actions, [], 'saved families already have transfer instructions');
   const shortQuote = ui(() => ({}), {...familyState, registrationAmount:'225.00'});
   assert.equal(shortQuote.instructions, undefined, 'a combined transfer must match the full family total');
   const underReview = ui(() => ({}), {...familyState, familyPaymentUnderReview:true});
-  assert.equal(underReview.instructions.children.find(el=>el.tag==='ol').children[0].hidden, true);
+  const [reviewMemo, reviewTransfer, reviewScreenshot] = underReview.instructions.children.find(el=>el.tag==='ol').children;
+  assert.equal(reviewMemo.hidden, true);
+  assert.equal(reviewTransfer.hidden, true);
+  assert.notEqual(reviewScreenshot.hidden, true);
   assert.equal(underReview.instructions.hidden, false);
   const paid = ui(() => ({}), {paid:true, paidAmount:'204.47', registrationAmount:'200.00'});
   assert.equal(paid.nodes.h2.textContent, 'Registration confirmed');
