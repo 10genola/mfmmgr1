@@ -9,6 +9,15 @@ const clone = value => JSON.parse(JSON.stringify(value));
 const fields = {firstName:'One', lastName:'Camper', email:'parent@example.com', phone:'+1 (212) 555-1234',
   gender:'Female', grade:'8th', tshirt:'M', state:'New York', coordinator:'Yes',
   pastor:'Pastor A', waiver:'Yes', release:'Yes', zipline:'No'};
+const activityOptions = {
+  activities1:['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested'],
+  activities2:['Basketball','Soccer','Volleyball','Chess','Checkers','Not Interested']
+};
+const defaultActivities = {activities1:['Archery'],activities2:['Chess']};
+const familyRegistrants = () => [
+  {...fields, ...defaultActivities},
+  {...fields, firstName:'Two', grade:'10th', activities1:['Giant Swing','Climbing Towers'], activities2:['Soccer']}
+];
 const token = n => n.toString(16).padStart(64, '0');
 const C = {status:14, order:15, id:18, hash:19, capture:20, checked:21, error:22,
   lease:23, until:24, key:25, started:26, requested:27, history:28, context:29};
@@ -17,15 +26,25 @@ function fixture(sheetId = 0) {
   const rows = [], orders = new Map(), keys = new Map(), calls = [], warnings = [];
   const properties = {PAYPAL_CLIENT_ID:'client', PAYPAL_CLIENT_SECRET:'secret',
     PAYPAL_MERCHANT_ID:'merchant', SPREADSHEET_ID:'sheet', PAYPAL_ENV:'sandbox'};
-  let locked = false, maxColumns = 26, now = Date.now(), sequence = 0;
+  let locked = false, maxColumns = 26, maxRows = 1000, now = Date.now(), sequence = 0;
   const f = {rows, orders, properties, calls, warnings, beforeRequest:null, afterRequest:null, flushFailure:false};
   const sheet = {
     getSheetId:() => sheetId,
     getMaxColumns:() => maxColumns,
     insertColumnsAfter:(after, count) => { assert.equal(after, maxColumns); maxColumns += count; },
+    getLastColumn:() => rows.reduce((last, row) => Math.max(last, row.findLastIndex(value => value !== '' && value != null) + 1), 0),
+    getMaxRows:() => maxRows,
+    insertRowsAfter:(after, count) => { assert.equal(after, maxRows); maxRows += count; },
     getLastRow:() => rows.length,
     appendRow:row => rows.push(row.slice()),
     getDataRange:() => ({getValues:() => rows.map(r => Array.from({length:Math.max(...rows.map(v => v.length))}, (_,i) => r[i] ?? ''))}),
+    getRangeList:cells => ({setValue:value => {
+      for (const cell of cells) {
+        const [, letters, row] = /^([A-Z]+)(\d+)$/.exec(cell);
+        const col = [...letters].reduce((index, letter) => index * 26 + letter.charCodeAt(0) - 64, 0);
+        sheet.getRange(Number(row), col).setValue(value);
+      }
+    }}),
     getRange:(row, col, height = 1, width = 1) => {
       assert(col + width - 1 <= maxColumns);
       const write = values => {
@@ -69,15 +88,20 @@ function fixture(sheetId = 0) {
       try { return ctx.withPayment(ctx.hashToken(token(n)), ctx.config(), ctx[action]); }
       catch (error) { return {ok:false, error:error.message}; }
     }
-    return f.publicCall(action, n, data);
+    return f.publicCall(action, n, action === 'zellePayment' ? {screenshotSent:true, ...data} : data);
   };
   f.row = (n = 1) => rows.find(row => row[C.hash] === ctx.hashToken(token(n)));
+  f.familyRows = code => {
+    const col = rows[0]?.indexOf('Family Payment Code') ?? -1;
+    return col === -1 ? [] : rows.slice(1).filter(row => row[col] === code);
+  };
   // Seed a registration saved before the $225 Zelle-only form was released.
   f.register = (n = 1, overrides = {}) => {
     const data = {...fields, ...overrides};
     if (!f.row(n)) {
       ctx.locked(() => ctx.registrationSheet(ctx.config()));
-      const values = [new Clock().toISOString(), ...ctx.validateRegistration(data, true),
+      const savedActivity = ctx.legacySelectedActivity(data, true);
+      const values = [new Clock().toISOString(), ...ctx.validateRegistration(data, true, savedActivity),
         'Pending','','','',ctx.Utilities.getUuid(),ctx.hashToken(token(n))];
       while (values.length < 30) values.push('');
       sheet.appendRow(values);
@@ -136,7 +160,7 @@ function test(name, fn) {
 
 test('registration retries, sibling records, server-owned IDs and status', () => {
   const f = fixture();
-  const data = {...fields, activity:'Not Interested'};
+  const data = {...fields, ...defaultActivities};
   const first = f.call('register', 1, {...data, paymentStatus:'Paid', registrationId:'fake'});
   assert.equal(first.ok, true);
   assert.equal(first.paid, false);
@@ -148,9 +172,169 @@ test('registration retries, sibling records, server-owned IDs and status', () =>
   assert.equal(f.call('register', 3, {token:[], ...data}).ok, false);
 });
 
+test('one family save writes each participant together with the same server-generated payment code', () => {
+  const f = fixture();
+  for (const key of Object.keys(f.properties).filter(key => key.startsWith('PAYPAL_'))) delete f.properties[key];
+  const registrants = familyRegistrants();
+  const writes = [];
+  const originalRange = f.sheet.getRange;
+  f.sheet.getRange = (row, col, height, width) => {
+    const range = originalRange(row, col, height, width);
+    const write = range.setValues;
+    range.setValues = values => {
+      if (row > 1) writes.push({row, col, height, width});
+      return write(values);
+    };
+    return range;
+  };
+  const saved = f.publicCall('register', 1, {registrants, familyPaymentCode:'MFM-FAKE00', amount:'0.01', paymentStatus:'Paid'});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.match(saved.familyPaymentCode, /^MFM-[0-9A-F]{6}$/);
+  assert.notEqual(saved.familyPaymentCode, 'MFM-FAKE00');
+  assert.equal(saved.registrationId, saved.familyPaymentCode);
+  assert.deepEqual(saved.participants, ['One Camper','Two Camper']);
+  assert.equal(saved.registrationAmount, '450.00');
+  assert.equal(saved.zelleSelected, true);
+  assert.equal(saved.zelleReported, false);
+  assert.equal(saved.paid, false);
+  assert.equal(writes.length, 1, 'family rows are written in a single operation');
+  assert.equal(writes[0].height, registrants.length);
+  assert.equal(writes[0].row, 2);
+  assert.equal(writes[0].col, 1);
+  const family = f.familyRows(saved.familyPaymentCode);
+  assert.equal(family.length, 2);
+  assert.deepEqual(family.map(row => row[C.status]), ['Zelle Pending','Zelle Pending']);
+  assert.deepEqual(family.map(row => row.slice(1, 3)), [['One','Camper'],['Two','Camper']]);
+  assert.equal(family[0][13], 'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
+  assert.equal(family[1][13], 'Retreat Activities 1: Climbing Towers, Giant Swing | Retreat Activities 2: Soccer');
+  assert.equal(new Set(family.map(row => row[C.id])).size, family.length);
+  assert.equal(f.publicCall('status', 1).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('selectZelle', 1).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('status', 3, {familyPaymentCode:saved.familyPaymentCode}).ok, false);
+  const getUuid = f.ctx.Utilities.getUuid;
+  f.ctx.Utilities.getUuid = () => {
+    f.ctx.Utilities.getUuid = getUuid;
+    return saved.familyPaymentCode.slice(4).toLowerCase() + '00-0000-4000-8000-000000000000';
+  };
+  const second = f.publicCall('register', 2, {registrants});
+  assert.equal(second.ok, true);
+  assert.notEqual(second.familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.familyRows(second.familyPaymentCode).length, 2);
+  assert.equal(f.calls.length, 0);
+});
+
+test('family lookup survives sheet sorting and places its code after organizer columns', () => {
+  const f = fixture();
+  const registrants = familyRegistrants();
+  f.register(9);
+  f.sheet.insertColumnsAfter(f.sheet.getMaxColumns(), 2);
+  f.rows[0][30] = 'Notes';
+  f.rows[0][31] = 'Organizer Formula';
+  f.row(9)[30] = 'Keep this note';
+  f.row(9)[31] = '=A2';
+  const saved = f.publicCall('register', 1, {registrants});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  assert.deepEqual(Array.from(f.rows[0].slice(30)), ['Notes','Organizer Formula','Family Payment Code']);
+  const [first, second] = f.familyRows(saved.familyPaymentCode);
+  first[30] = 'First participant note';
+  second[30] = 'Second participant note';
+  const legacy = f.row(9);
+  f.rows.splice(1, 3, second, legacy, first);
+  assert.deepEqual(f.publicCall('status', 1).participants, ['One Camper','Two Camper']);
+  assert.equal(f.publicCall('register', 1, {registrants}).familyPaymentCode, saved.familyPaymentCode);
+  assert.equal(f.publicCall('zellePayment', 1, {screenshotSent:true}).zelleReported, true);
+  assert.equal(f.row(9)[C.status], 'Pending');
+  assert.deepEqual(f.row(9).slice(30, 32), ['Keep this note','=A2']);
+  assert.deepEqual(f.familyRows(saved.familyPaymentCode).map(row => row[30]), ['Second participant note','First participant note']);
+});
+
+test('exact family submission retries reuse the same payment code and reject changed participants', () => {
+  const f = fixture();
+  const registrants = familyRegistrants();
+  const saved = f.publicCall('register', 1, {registrants});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  const snapshot = clone(f.rows);
+  const reorderedActivity = [{...registrants[0]}, {...registrants[1], activities1:['Climbing Towers','Giant Swing']}];
+  assert.equal(f.publicCall('register', 1, {registrants:reorderedActivity}).familyPaymentCode, saved.familyPaymentCode);
+  for (const changed of [[registrants[0]], [...registrants, {...registrants[0], firstName:'Third'}],
+    [registrants[0], {...registrants[1], firstName:'Changed'}]]) {
+    assert.equal(f.publicCall('register', 1, {registrants:changed}).ok, false);
+  }
+  assert.deepEqual(clone(f.rows), snapshot);
+  assert.equal(f.publicCall('register', 1, {...fields, ...defaultActivities}).ok, false,
+    'a legacy-shaped retry cannot update one member of a saved family');
+  assert.deepEqual(clone(f.rows), snapshot);
+});
+
+test('one invalid participant leaves the entire family unsaved', () => {
+  const f = fixture();
+  const registrants = familyRegistrants();
+  f.register(9);
+  const existing = clone(f.row(9).slice(0, 30));
+  for (const invalid of [null, [], {}, 'One Camper', [null], [registrants[0], 42],
+    [registrants[0], {...registrants[1], activities2:[]}], [registrants[0], {...registrants[1], waiver:'No'}]]) {
+    const result = f.publicCall('register', 1, {registrants:invalid});
+    assert.equal(result.ok, false, JSON.stringify(invalid));
+    assert.equal(f.rows.length, 2);
+    assert.deepEqual(f.row(9).slice(0, 30), existing);
+  }
+});
+
+test('a family accepts up to ten participants and keeps the same code after a lost save response', () => {
+  const f = fixture();
+  const registrants = Array.from({length:10}, (_, i) => ({...fields, ...defaultActivities, firstName:'Participant '+(i+1)}));
+  assert.equal(f.publicCall('register', 1, {registrants:[...registrants, fields]}).ok, false);
+  assert(f.rows.length <= 1);
+  f.flushFailure = true;
+  assert.equal(f.publicCall('register', 1, {registrants}).ok, false);
+  f.flushFailure = false;
+  const code = f.rows[1][f.rows[0].indexOf('Family Payment Code')];
+  assert.match(code, /^MFM-[0-9A-F]{6}$/);
+  const retried = f.publicCall('register', 1, {registrants});
+  assert.equal(retried.ok, true, JSON.stringify(retried));
+  assert.equal(retried.familyPaymentCode, code);
+  assert.equal(retried.registrationAmount, '2250.00');
+  assert.equal(retried.participants.length, 10);
+  assert.equal(f.rows.length, 11);
+});
+
+test('family reporting requires a screenshot confirmation and preserves already verified payments', () => {
+  const f = fixture();
+  const saved = f.publicCall('register', 1, {registrants:familyRegistrants()});
+  assert.equal(saved.ok, true, JSON.stringify(saved));
+  for (const value of [undefined, null, false, 1, 'true']) {
+    assert.equal(f.publicCall('zellePayment', 1, {screenshotSent:value}).ok, false);
+    assert.deepEqual(f.familyRows(saved.familyPaymentCode).map(row => row[C.status]), ['Zelle Pending','Zelle Pending']);
+  }
+  assert.equal(f.publicCall('zellePayment', 2, {screenshotSent:true, familyPaymentCode:saved.familyPaymentCode}).ok, false);
+  const [first, second] = f.familyRows(saved.familyPaymentCode);
+  first[C.status] = 'Paid';
+  first[17] = '225.00';
+  const partial = f.publicCall('status', 1);
+  assert.equal(partial.paid, false);
+  assert.equal(partial.zelleReported, false);
+  assert.equal(partial.familyPaymentUnderReview, true);
+  const reported = f.publicCall('zellePayment', 1, {screenshotSent:true});
+  assert.equal(reported.ok, true, JSON.stringify(reported));
+  assert.equal(reported.zelleReported, true);
+  assert.equal(reported.paid, false);
+  assert.deepEqual(f.familyRows(saved.familyPaymentCode).map(row => row[C.status]), ['Paid','Zelle']);
+  assert.equal(f.familyRows(saved.familyPaymentCode)[0][17], '225.00');
+  assert.deepEqual(f.publicCall('zellePayment', 1, {screenshotSent:true}), reported);
+  assert.equal(f.publicCall('status', 1).zelleReported, true);
+  // Re-read the row after a ranged write so the fixture can model either mutation style.
+  const secondRow = f.familyRows(saved.familyPaymentCode).find(row => row[C.id] === second[C.id]);
+  secondRow[C.status] = 'Paid';
+  secondRow[17] = '225.00';
+  assert.equal(f.publicCall('status', 1).paid, true);
+  assert.equal(f.publicCall('zellePayment', 1, {screenshotSent:true}).paid, true);
+  assert.deepEqual(f.familyRows(saved.familyPaymentCode).map(row => row[C.status]), ['Paid','Paid']);
+  assert.equal(f.calls.length, 0);
+});
+
 test('all required fields, enums, types and length limits are validated server-side', () => {
   const {zipline, ...details} = fields;
-  const data = {...details, activity:'Archery'};
+  const data = {...details, ...defaultActivities};
   for (const field of Object.keys(details)) {
     for (const bad of ['', ' ', null, [], {}, 42, true, 'x'.repeat(301), 'x\ny']) {
       const f = fixture();
@@ -171,16 +355,16 @@ test('all required fields, enums, types and length limits are validated server-s
 test('waiver and release must both be Yes before saving a registration', () => {
   for (const [waiver, release] of [['No','No'],['No','Yes'],['Yes','No']]) {
     const f = fixture();
-    const result = f.call('register', 1, {...fields, waiver, release, activity:'Archery'});
+    const result = f.call('register', 1, {...fields, ...defaultActivities, waiver, release});
     assert.equal(result.ok, false);
     assert.match(result.error, /complete the Retreat Release Waiver forms and select Yes/);
     assert.equal(f.rows.length, 1, 'a declined confirmation cannot save a registration');
     assert.equal(f.orders.size, 0);
   }
-  const f = fixture(); assert.equal(f.call('register', 1, {...fields, activity:'Archery'}).ok, true);
+  const f = fixture(); assert.equal(f.call('register', 1, {...fields, ...defaultActivities}).ok, true);
   assert.equal(f.row()[11], 'Yes'); assert.equal(f.row()[12], 'Yes');
   const saved = clone(f.row());
-  assert.equal(f.call('register', 1, {...fields, waiver:'No', release:'No', activity:'Archery'}).ok, false);
+  assert.equal(f.call('register', 1, {...fields, ...defaultActivities, waiver:'No', release:'No'}).ok, false);
   assert.deepEqual(clone(f.row()), saved, 'an invalid retry cannot alter a saved confirmation');
 });
 
@@ -188,25 +372,65 @@ test('formula escaping and malformed/oversized requests', () => {
   const f = fixture(); f.register(1, {firstName:'=IMPORTXML("x")'});
   assert.equal(f.row()[1][0], "'");
   assert.equal(f.ctx.doPost({postData:{contents:'null'}}).ok, false);
-  assert.equal(f.ctx.doPost({postData:{contents:'x'.repeat(16001)}}).ok, false);
+  const oversized = JSON.stringify({action:'status', token:token(1), padding:'x'.repeat(32000)});
+  assert.equal(f.ctx.doPost({postData:{contents:oversized}}).error, 'Invalid registration request.');
   assert.equal(f.ctx.doPost({postData:{contents:'{'}}).ok, false);
 });
 
-test('a registration requires exactly one listed outdoor activity or Not Interested', () => {
-  const options=['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested'];
-  for (const activity of options) {
-    const f=fixture();const result=f.call('register',1,{...fields,activity});
-    assert.equal(result.ok,true);assert.equal(f.row()[13],activity);
-    assert.equal(f.rows[0][13],'Outdoor Activities');
-    assert.equal(f.call('selectZelle').ok,true);
-    assert.equal(f.call('register',1,{...fields,activity}).ok,true);
-    assert.equal(f.rows.length,2);
+test('each activity section accepts its listed choices and Not Interested', () => {
+  for (const [group, options] of Object.entries(activityOptions)) {
+    for (const activity of options) {
+      const f = fixture();
+      const data = {...fields, ...defaultActivities, [group]:[activity]};
+      const result = f.call('register', 1, data);
+      assert.equal(result.ok, true, JSON.stringify(result));
+      assert.equal(f.rows[0][13], 'Outdoor Activities');
+      assert.equal(f.row()[13], 'Retreat Activities 1: '+data.activities1[0]+' | Retreat Activities 2: '+data.activities2[0]);
+      assert.equal(f.call('selectZelle').ok, true);
+      assert.equal(f.call('register', 1, data).registrationId, result.registrationId);
+      assert.equal(f.rows.length, 2);
+    }
   }
-  for (const activity of [undefined,null,'',[],['Archery'],['Archery','Giant Swing'],'Other activities','archery',42,{}]) {
-    const f=fixture();const result=f.call('register',1,{...fields,activity});
-    assert.equal(result.ok,false);assert.match(result.error,/Choose one outdoor activity or Not Interested/);
-    assert.equal(f.rows.length,1);
+});
+
+test('multiple selections have a canonical order during retries', () => {
+  const f = fixture();
+  const data = {...fields, activities1:['Archery','Climbing Towers'], activities2:['Checkers','Basketball']};
+  const result = f.call('register', 1, data);
+  assert.equal(result.ok, true);
+  assert.equal(f.row()[13], 'Retreat Activities 1: Climbing Towers, Archery | Retreat Activities 2: Basketball, Checkers');
+  assert.equal(f.call('selectZelle').ok, true);
+  const reordered = {...data, activities1:['Climbing Towers','Archery'], activities2:['Basketball','Checkers']};
+  assert.equal(f.call('register', 1, reordered).registrationId, result.registrationId);
+  assert.equal(f.rows.length, 2);
+});
+
+test('both activity sections are required and reject invalid or mixed opt-out selections', () => {
+  for (const [group, own, other] of [['activities1','Archery','Chess'], ['activities2','Chess','Archery']]) {
+    for (const invalid of [undefined,null,'',[],own,[other],['Other activities'],[42],{},[own,own],[own,'Not Interested']]) {
+      const f = fixture();
+      const result = f.call('register', 1, {...fields, ...defaultActivities, [group]:invalid});
+      assert.equal(result.ok, false, group + ': ' + JSON.stringify(invalid));
+      assert.match(result.error, new RegExp('Retreat Activities '+group.slice(-1)));
+      assert.equal(f.rows.length, 1);
+    }
   }
+});
+
+test('single-activity forms can retry an existing choice but cannot create or overwrite grouped records', () => {
+  const f = fixture();
+  const old = {...fields, activity:'Archery'};
+  const existing = f.register(1, old);
+  f.row()[C.context]='zelle:225.00';
+  assert.equal(f.call('selectZelle').ok, true);
+  assert.equal(f.call('register', 1, old).registrationId, existing.registrationId);
+  assert.equal(f.call('register', 1, {...old, activity:'Chess'}).ok, false);
+  assert.match(f.call('register', 2, old).error, /Refresh the page/);
+  const grouped = f.call('register', 2, {...fields, ...defaultActivities});
+  assert.equal(grouped.ok, true);
+  assert.match(f.call('register', 2, old).error, /each activity section/);
+  assert.equal(f.row(2)[13], 'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
+  assert.equal(f.rows.length, 3);
 });
 
 test('old outdoor sports headers and selections survive while outdated fresh forms are rejected', () => {
@@ -524,7 +748,7 @@ test('recovery rotates bounded batches and logs failures without stopping other 
 
 test('script lock is released even if SpreadsheetApp.flush fails', () => {
   const f = fixture(); f.flushFailure = true;
-  const data = {...fields, activity:'Not Interested'};
+  const data = {...fields, ...defaultActivities};
   assert.equal(f.call('register', 1, data).ok, false);
   f.flushFailure = false;
   assert.equal(f.call('register', 1, data).ok, true);
@@ -689,11 +913,11 @@ test('explicit Sheet1 tab ID 0 keeps registrations and retries on the existing t
   const otherRows = clone(other.rows);
   target.sheets = [other.sheet, target.sheet];
 
-  const registration = {...fields, activity:'Archery'};
+  const registration = {...fields, ...defaultActivities};
   const save = target.call('register', 2, registration);
   assert.equal(save.ok, true);
   assert.equal(target.call('register', 2, registration).registrationId, save.registrationId);
-  assert.equal(target.row(2)[13], 'Archery');
+  assert.equal(target.row(2)[13], 'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
   assert.equal(target.rows.length, 3);
   assert.equal(target.properties.REGISTRATION_TAB_sheet, '0');
   assert.deepEqual(clone(target.row()), original);
@@ -782,15 +1006,15 @@ test('existing registration checkout still uses its server-owned quoted price', 
 test('new registrations keep their $225 Zelle quote through retries with no PayPal setup', () => {
   const f = fixture();
   for (const key of Object.keys(f.properties).filter(key => key.startsWith('PAYPAL_'))) delete f.properties[key];
-  const data = {...fields, activity:'Archery', amount:'0.01', zelleOnly:false};
+  const data = {...fields, ...defaultActivities, amount:'0.01', zelleOnly:false};
   const saved = f.call('register', 1, data);
   assert.equal(saved.ok, true);
   assert.equal(saved.paymentVersion, 3);
   assert.equal(saved.registrationAmount, '225.00');
   assert.equal(saved.checkoutAmount, null);
   assert.equal(saved.zelleOnly, true);
-  assert.equal(f.call('register', 1, {...data, paymentVersion:2, activity:'Not Interested'}).ok, false);
-  assert.equal(f.row()[13], 'Archery');
+  assert.equal(f.call('register', 1, {...data, paymentVersion:2, activities1:['Not Interested']}).ok, false);
+  assert.equal(f.row()[13], 'Retreat Activities 1: Archery | Retreat Activities 2: Chess');
   assert.match(f.publicCall('createOrder').error, /accepted through Zelle/);
   assert.match(f.publicCall('coordinatorPayment').error, /accepted through Zelle/);
   for (const action of ['selectZelle','status','zellePayment','status']) {
@@ -823,6 +1047,18 @@ test('previously selected Zelle keeps its $200 quote and new payment actions use
   assert.equal(f.call('selectZelle', 3).registrationAmount, '225.00');
   assert.equal(f.call('status', 3).registrationAmount, '225.00');
   assert.equal(f.call('status', 3).checkoutAmount, '204.47', 'keep the historical PayPal quote for reconciliation');
+});
+
+test('a legacy individual must confirm the screenshot before reporting a Zelle payment', () => {
+  const f = fixture(); f.register(); f.call('selectZelle');
+  for (const screenshotSent of [undefined, null, false, 'true']) {
+    const result = f.publicCall('zellePayment', 1, {screenshotSent});
+    assert.equal(result.ok, false);
+    assert.match(result.error, /confirm.+screenshot/i);
+    assert.equal(f.row()[C.status], 'Zelle Pending');
+  }
+  assert.equal(f.publicCall('zellePayment', 1, {screenshotSent:true}).zelleReported, true);
+  assert.equal(f.publicCall('status').zelleReported, true);
 });
 
 test('older browser versions cannot start checkout at an undisclosed higher price', () => {
@@ -989,45 +1225,87 @@ async function frontendTests() {
   }
   assert(!html.includes("mode: 'no-cors'"));
   assert(!html.includes('www.paypal.com/sdk/js'));
-  const activityInputs = [...html.matchAll(/<label class="activities-choice" for="([\w-]+)"><input type="radio" name="activity" id="([\w-]+)" value="([^"]+)" required\/>/g)];
-  assert.equal(activityInputs.length, 8);
-  const options = activityInputs.map(([,label,id,value]) => {
-    assert.equal(label, id);
-    return value;
-  });
-  assert.equal(new Set(activityInputs.map(([, , id]) => id)).size, options.length);
-  assert.match(html, /activity:\s*radio\('activity'\)/);
-  assert.deepEqual(options, ['Climbing Towers','Pedal Carts','Archery','Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested']);
+  const activityInputs = [...html.matchAll(/<label class="activities-choice" for="([\w-]+)">\s*<input type="checkbox" name="(activities[12])" id="([\w-]+)" value="([^"]+)"\s*\/>/g)];
+  for (const [,label,,id] of activityInputs) assert.equal(label, id);
+  assert.equal(new Set(activityInputs.map(([, , ,id]) => id)).size, activityInputs.length);
+  for (const [group, options] of Object.entries(activityOptions)) {
+    assert.deepEqual(activityInputs.filter(([, ,name]) => name===group).map(([, , , ,value]) => value), options);
+    assert.match(html, new RegExp(group+":\\s*selectedActivities\\('"+group+"'\\)"));
+  }
+  assert.match(html, /href="https:\/\/www\.instagram\.com\/mfmmegaregion1_youth\/"/);
   const fresh = {registrationId:'REG1', paid:false, paymentVersion:3, registrationAmount:'225.00',
     zelleRecipient:'giving@mfmnewyork.org', zelleScreenshotPhone:'347-636-1866'};
   function ui(response, initial={}) {
-    const nodes = {}, all = [], actions = [];
-    function element() {
-      const el = {style:{}, textContent:'', children:[], setAttribute:() => {},
+    const nodes = {}, all = [], actions = [], payloads = [], copied = [];
+    function element(tag) {
+      const el = {tag, style:{}, textContent:'', children:[], setAttribute:() => {},
         appendChild(child) { this.children.push(child); }, replaceChildren() { this.children = []; },
         querySelector:selector => nodes[selector] ||= element()};
       all.push(el);
       return el;
     }
-    const ctx = {PAYMENT_VERSION:3, EVENT_PRICE:'225.00', document:{getElementById:id => nodes[id] ||= element(), createElement:element},
-      api:async ({action}) => { actions.push(action); return {...fresh, ...response(action)}; }};
+    const state = {...fresh, ...initial};
+    const ctx = {PAYMENT_VERSION:3, EVENT_PRICE:'225.00', MAX_PARTICIPANTS:10,
+      document:{getElementById:id => nodes[id] ||= element(), createElement:element},
+      navigator:{clipboard:{writeText:async value => copied.push(value)}},
+      api:async payload => { actions.push(payload.action); payloads.push(clone(payload)); return {...state, ...response(payload.action)}; }};
     vm.createContext(ctx);
     vm.runInContext(html.slice(html.indexOf('function showSuccessAndPay('), html.indexOf('if (loadRegistrationSession())')), ctx);
-    ctx.showSuccessAndPay({...fresh, ...initial});
-    return {nodes, actions, find:text=>all.find(el=>el.textContent===text)};
+    const ready = ctx.showSuccessAndPay(state);
+    return {ready, nodes, actions, payloads, copied, find:text=>all.find(el=>el.textContent===text),
+      findId:id=>all.find(el=>el.id===id),
+      instructions:all.find(el=>el.tag==='section')};
   }
   const modern = ui(action => ({zelleSelected:true, zelleReported:action==='zellePayment'}));
   assert.equal(modern.find('PayPal or debit / credit card'), undefined);
   assert.equal(modern.find('I have paid my youth coordinator'), undefined);
+  assert.equal(modern.find('Pay with Zelle'), undefined, 'the instructions do not need a button click');
   assert.equal(modern.find(fresh.zelleRecipient), undefined, 'show addresses only after confirming Zelle selection');
-  await modern.find('Pay with Zelle').onclick();
+  assert.equal(modern.instructions.hidden, true);
+  assert.deepEqual(modern.actions, ['selectZelle']);
+  await modern.ready;
   assert.equal(modern.nodes.h2.textContent, 'Complete your Zelle payment');
-  assert(modern.find('Send $225.00 with Zelle'));
+  assert.equal(modern.instructions.hidden, false);
+  const checklist = modern.instructions.children.find(el=>el.tag==='ol');
+  assert.equal(checklist.children[0].children[0].textContent, 'Send $225.00 with Zelle in your bank’s app to ');
+  assert.equal(checklist.children[1].children[0].textContent, 'Screenshot required');
+  assert.equal(checklist.children[1].children[1].textContent, 'Text a screenshot of your completed Zelle payment to ');
   assert(modern.find(fresh.zelleRecipient));
   assert.equal(modern.find(fresh.zelleScreenshotPhone).href, 'sms:+13476361866');
-  await modern.find('I paid and texted the screenshot').onclick();
+  const report = modern.find('I paid and texted the screenshot');
+  assert.equal(modern.instructions.children.at(-1), report);
+  assert.equal(report.disabled, true);
+  await report.onclick();
+  assert.deepEqual(modern.actions, ['selectZelle']);
+  const screenshot = modern.findId('zelle-screenshot-sent');
+  assert.equal(screenshot.type, 'checkbox');
+  assert.equal(screenshot.required, true);
+  assert(modern.find('I texted the Zelle payment screenshot'));
+  screenshot.checked = true;
+  screenshot.onchange();
+  assert.equal(report.disabled, false);
+  await report.onclick();
   assert.equal(modern.nodes.h2.textContent, 'Zelle payment reported');
+  assert.match(modern.nodes.p.textContent, /pending while the church verifies receipt/);
   assert.deepEqual(modern.actions, ['selectZelle','zellePayment']);
+  assert.deepEqual(modern.payloads[1], {action:'zellePayment', screenshotSent:true});
+  const familyState = {registrationId:'MFM-A1B2C3', familyPaymentCode:'MFM-A1B2C3', participants:['One Camper','Two Camper'],
+    registrationAmount:'450.00', zelleSelected:true};
+  const family = ui(action => ({zelleReported:action==='zellePayment'}), familyState);
+  assert(family.find('Family payment code: MFM-A1B2C3'));
+  assert(family.find('One Camper'));
+  assert(family.find('Two Camper'));
+  assert(family.find('Send $450.00 with Zelle in your bank’s app to '));
+  assert(family.find('. Enter MFM-A1B2C3 in the Zelle memo.'));
+  assert(family.find('One screenshot of the combined payment covers everyone listed above.'));
+  await family.find('Copy Zelle memo').onclick();
+  assert.deepEqual(family.copied, ['MFM-A1B2C3']);
+  assert.deepEqual(family.actions, [], 'saved families already have transfer instructions');
+  const shortQuote = ui(() => ({}), {...familyState, registrationAmount:'225.00'});
+  assert.equal(shortQuote.instructions, undefined, 'a combined transfer must match the full family total');
+  const underReview = ui(() => ({}), {...familyState, familyPaymentUnderReview:true});
+  assert.equal(underReview.instructions.children.find(el=>el.tag==='ol').children[0].hidden, true);
+  assert.equal(underReview.instructions.hidden, false);
   const paid = ui(() => ({}), {paid:true, paidAmount:'204.47', registrationAmount:'200.00'});
   assert.equal(paid.nodes.h2.textContent, 'Registration confirmed');
   assert.match(paid.nodes['payment-container'].children[0].textContent, /Payment verified: \$204.47/);
@@ -1035,17 +1313,32 @@ async function frontendTests() {
   assert.equal(coordinator.nodes.h2.textContent, 'Awaiting coordinator verification');
   const processing = ui(() => ({}), {paymentProcessing:true});
   assert.equal(processing.nodes.h2.textContent, 'Payment processing');
-  await processing.find('Pay with Zelle').onclick();
+  assert.equal(processing.instructions.hidden, true);
   assert.deepEqual(processing.actions, []);
   const stale = ui(() => ({}), {paymentVersion:2});
   assert.match(stale.nodes['payment-container'].children[0].textContent, /Payments are temporarily unavailable/);
-  assert.equal(stale.find('Pay with Zelle').disabled, true);
+  assert.equal(stale.instructions, undefined);
+  assert.deepEqual(stale.actions, []);
   const mismatch = ui(() => ({zelleSelected:true, zelleScreenshotPhone:'212-555-5555'}));
-  await mismatch.find('Pay with Zelle').onclick();
+  await mismatch.ready;
   assert.equal(mismatch.find(fresh.zelleRecipient), undefined);
+  assert.equal(mismatch.find('Retry loading payment instructions').hidden, true);
   assert.match(mismatch.nodes['payment-container'].children[0].textContent, /payment instructions have changed/);
+  let firstAttempt = true;
+  const retry = ui(() => {
+    if (firstAttempt) { firstAttempt=false; throw Error('Lost response'); }
+    return {zelleSelected:true};
+  });
+  await retry.ready;
+  const retryButton = retry.find('Retry loading payment instructions');
+  assert.equal(retry.instructions.hidden, true);
+  assert.equal(retryButton.hidden, false);
+  await retryButton.onclick();
+  assert.equal(retry.instructions.hidden, false);
+  assert.equal(retryButton.hidden, true);
+  assert.deepEqual(retry.actions, ['selectZelle','selectZelle']);
   passed++;
-  console.log('PASS frontend syntax, required activity, Zelle screenshot and payment state guards');
+  console.log('PASS frontend syntax, required activity sections, Instagram link, Zelle screenshot and payment state guards');
 }
 frontendTests().then(() => console.log('\n' + passed + ' regression groups passed (including all required-field permutations).'))
   .catch(error => { console.error(error); process.exitCode = 1; });

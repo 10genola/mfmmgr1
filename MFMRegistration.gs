@@ -12,6 +12,9 @@ const ZELLE_REGISTRATION_AMOUNT = '225.00';
 const ZELLE_CHECKOUT_CONTEXT = 'zelle:' + ZELLE_REGISTRATION_AMOUNT;
 const ZELLE_RECIPIENT = 'giving@mfmnewyork.org';
 const ZELLE_SCREENSHOT_PHONE = '347-636-1866';
+const FAMILY_CONTEXT_PREFIX = ZELLE_CHECKOUT_CONTEXT + ':family:';
+const FAMILY_CODE_HEADER = 'Family Payment Code';
+const MAX_FAMILY_MEMBERS = 10;
 const COLUMNS = [
   'Timestamp', 'First Name', 'Last Name', 'Email', 'Phone', 'Gender', 'Grade',
   'T-Shirt', 'State', 'Has Coordinator', 'Branch Pastor', 'Waiver Done',
@@ -22,16 +25,20 @@ const COLUMNS = [
   'Payment Lock', 'Payment Lock Until', 'Create Request ID', 'Create Requested At',
   'Capture Requested', 'Previous PayPal Orders', 'PayPal Context'
 ];
-// Zero-based indexes for the payment columns.
-const COL = {status:14, order:15, paidAt:16, amount:17, id:18, hash:19,
+// Zero-based indexes for the activity and payment columns.
+const COL = {activity:13, status:14, order:15, paidAt:16, amount:17, id:18, hash:19,
   capture:20, checked:21, error:22, lease:23, leaseUntil:24, createKey:25,
   createAt:26, captureRequested:27, history:28, context:29};
 const PAYMENT_LEASE_MS = 10 * 60 * 1000; // Longer than Apps Script's 6-minute execution limit.
 const CREATE_RETRY_MS = 5 * 60 * 60 * 1000; // Stay inside PayPal's default 6-hour retention.
 const FORM_FIELDS = ['firstName','lastName','email','phone','gender','grade','tshirt',
   'state','coordinator','pastor','waiver','release'];
-const OUTDOOR_ACTIVITIES = ['Climbing Towers','Pedal Carts','Archery','Giant Swing',
-  'Rappelling','Giant Ladder','Axe Throwing','Not Interested'];
+const ACTIVITY_GROUPS = [
+  {field:'activities1', label:'Retreat Activities 1', options:['Climbing Towers','Pedal Carts','Archery',
+    'Giant Swing','Rappelling','Giant Ladder','Axe Throwing','Not Interested']},
+  {field:'activities2', label:'Retreat Activities 2', options:['Basketball','Soccer','Volleyball','Chess',
+    'Checkers','Not Interested']}
+];
 const OUTDOOR_SPORTS = ['Basketball','Soccer','Other sports'];
 const STATES = ('Alabama|Alaska|Arizona|Arkansas|California|Colorado|Connecticut|Delaware|Florida|' +
   'Georgia|Hawaii|Idaho|Illinois|Indiana|Iowa|Kansas|Kentucky|Louisiana|Maine|Maryland|' +
@@ -126,13 +133,21 @@ function hashToken(token) {
     .map(b => ('0' + ((b + 256) % 256).toString(16)).slice(-2)).join('');
 }
 function rowFor(s, hash) {
-  const rows = registrationRows(s);
-  const i = rows.findIndex((r, i) => i > 0 && r[COL.hash] === hash);
-  if (i < 0) return null;
-  const values = rows[i].slice(0, COLUMNS.length);
-  while (values.length < COLUMNS.length) values.push('');
-  return {number:i + 1, values:values};
+  const rows = registrationsFor(s, hash);
+  if (rows.length > 1 || rows.some(isFamilyRow)) {
+    throw Error('This registration uses family checkout. Refresh the page to continue.');
+  }
+  return rows[0] || null;
 }
+
+function registrationsFor(s, hash) {
+  const rows = [];
+  registrationRows(s).forEach((values, index) => {
+    if (index && values[COL.hash] === hash) rows.push({number:index + 1, values});
+  });
+  return rows;
+}
+
 function clean(value) {
   const v = String(value || '').trim().slice(0, 300);
   return /^[=+@\-]/.test(v) ? "'" + v : v;
@@ -181,7 +196,7 @@ function checkoutContext(r) {
   return value;
 }
 function onlineAmount(r) { return checkoutContext(r).amount; }
-function validateRegistration(d, allowLegacy) {
+function validateRegistration(d, allowLegacy, savedActivity) {
   const values = {};
   FORM_FIELDS.forEach(key => {
     const limit = key === 'email' ? 254 : key === 'phone' ? 40 : 100;
@@ -205,10 +220,32 @@ function validateRegistration(d, allowLegacy) {
     throw Error('Please complete the Retreat Release Waiver forms and select Yes to continue.');
   }
   // Store the explicit Yes answers; never turn a No into confirmation.
-  return [...FORM_FIELDS.map(key => clean(values[key])), selectedActivity(d, allowLegacy)];
+  return [...FORM_FIELDS.map(key => clean(values[key])), selectedActivities(d, allowLegacy, savedActivity)];
 }
-function selectedActivity(d, allowLegacy) {
-  if (OUTDOOR_ACTIVITIES.includes(d.activity)) return d.activity;
+function selectedActivities(d, allowLegacy, savedActivity) {
+  if (ACTIVITY_GROUPS.some(group => d[group.field] !== undefined)) {
+    return ACTIVITY_GROUPS.map(group => {
+      const selected = d[group.field];
+      if (!Array.isArray(selected) || !selected.length) {
+        throw Error('Choose at least one option in ' + group.label + '.');
+      }
+      if (selected.length > group.options.length || new Set(selected).size !== selected.length ||
+          selected.some(activity => !group.options.includes(activity))) {
+        throw Error('Choose valid options in ' + group.label + '.');
+      }
+      if (selected.length > 1 && selected.includes('Not Interested')) {
+        throw Error('Select Not Interested on its own in ' + group.label + '.');
+      }
+      return group.label + ': ' + group.options.filter(activity => selected.includes(activity)).join(', ');
+    }).join(' | ');
+  }
+  // Older forms can retry the original saved activity. All new records need both groups.
+  const previous = legacySelectedActivity(d, allowLegacy);
+  if (previous !== null && previous === savedActivity) return previous;
+  throw Error('Choose at least one option in each activity section. Refresh the page if you are using an older form.');
+}
+function legacySelectedActivity(d, allowLegacy) {
+  if (ACTIVITY_GROUPS.some(group => group.options.includes(d.activity))) return d.activity;
   if (allowLegacy && d.activity === undefined) {
     if (d.sports === undefined && ['Yes','No'].includes(d.zipline)) return 'Zip line: ' + d.zipline;
     if (Array.isArray(d.sports) && d.sports.every(sport => OUTDOOR_SPORTS.includes(sport)) &&
@@ -216,7 +253,7 @@ function selectedActivity(d, allowLegacy) {
       return OUTDOOR_SPORTS.filter(sport => d.sports.includes(sport)).join(', ') || 'None selected';
     }
   }
-  throw Error('Choose one outdoor activity or Not Interested.');
+  return null;
 }
 function register(d, hash, c) {
   return locked(() => {
@@ -226,7 +263,7 @@ function register(d, hash, c) {
     if (!allowLegacy && d.paymentVersion !== PAYMENT_VERSION) {
       throw Error('The registration form has changed. Refresh the page before saving your details.');
     }
-    const details = validateRegistration(d, allowLegacy);
+    const details = validateRegistration(d, allowLegacy, r && r.values[COL.activity]);
     if (!r) {
       const values = [new Date().toISOString(), ...details,
         'Pending','','','',Utilities.getUuid(),hash,'','',''];
@@ -248,19 +285,148 @@ function register(d, hash, c) {
   });
 }
 
+function isFamilyRow(row) {
+  return String(row.values[COL.context] || '').startsWith(FAMILY_CONTEXT_PREFIX);
+}
+
+function familyCodeColumn(s, create) {
+  const lastColumn = Math.max(COLUMNS.length, s.getLastColumn());
+  if (lastColumn > COLUMNS.length) {
+    const extra = s.getRange(1, COLUMNS.length + 1, 1, lastColumn - COLUMNS.length).getValues()[0];
+    const index = extra.indexOf(FAMILY_CODE_HEADER);
+    if (index !== extra.lastIndexOf(FAMILY_CODE_HEADER)) throw Error('Family payment needs organizer review.');
+    if (index >= 0) return COLUMNS.length + index + 1;
+  }
+  if (!create) return null;
+  if (lastColumn === s.getMaxColumns()) s.insertColumnsAfter(lastColumn, 1);
+  s.getRange(1, lastColumn + 1).setValue(FAMILY_CODE_HEADER);
+  return lastColumn + 1;
+}
+
+function familyRegistration(s, rows) {
+  if (!rows.some(isFamilyRow)) {
+    if (rows.length > 1) throw Error('Family payment needs organizer review.');
+    return null;
+  }
+  const review = 'Family payment needs organizer review.';
+  const column = familyCodeColumn(s, false);
+  if (!column || rows.length > MAX_FAMILY_MEMBERS) throw Error(review);
+  const codes = s.getRange(1, column, s.getLastRow(), 1).getValues();
+  const code = codes[rows[0].number - 1][0];
+  if (typeof code !== 'string' || !/^MFM-[0-9A-F]{6}$/.test(code)) throw Error(review);
+  const members = new Array(rows.length).fill(null);
+  rows.forEach(row => {
+    const context = String(row.values[COL.context] || '');
+    const ordinal = Number(context.slice(FAMILY_CONTEXT_PREFIX.length).split(':')[1]);
+    if (!Number.isInteger(ordinal) || ordinal < 1 || ordinal > rows.length || members[ordinal - 1] ||
+        context !== FAMILY_CONTEXT_PREFIX + rows.length + ':' + ordinal ||
+        codes[row.number - 1][0] !== code || !['Zelle Pending','Zelle','Paid'].includes(row.values[COL.status])) {
+      throw Error(review);
+    }
+    members[ordinal - 1] = row;
+  });
+  return {code, members};
+}
+
+function familyState(family) {
+  const states = family.members.map(row => row.values[COL.status]);
+  const paid = states.every(status => status === 'Paid');
+  const zelleReported = states.every(status => status === 'Zelle' || status === 'Paid');
+  const registrationAmount = (Number(ZELLE_REGISTRATION_AMOUNT) * family.members.length).toFixed(2);
+  const paidTotal = family.members.reduce((sum, row) => sum + Number(row.values[COL.amount] || 0), 0);
+  return {ok:true, registrationId:family.code, familyPaymentCode:family.code,
+    participants:family.members.map(row => row.values[1] + ' ' + row.values[2]),
+    paid, zelleReported, familyPaymentUnderReview:!paid && (states.includes('Paid') ||
+      (!zelleReported && states.includes('Zelle'))), zelleSelected:true, coordinatorReported:false,
+    paymentVersion:PAYMENT_VERSION, zelleOnly:true, registrationAmount, checkoutAmount:null,
+    zelleRecipient:ZELLE_RECIPIENT, zelleScreenshotPhone:ZELLE_SCREENSHOT_PHONE,
+    paidAmount:paid && paidTotal === Number(registrationAmount) ? registrationAmount : '',
+    paymentProcessing:false, retryPayment:false, paymentIssue:''};
+}
+
+function newFamilyCode(s, column) {
+  const savedCodes = new Set(s.getRange(1, column, s.getLastRow(), 1).getValues().map(([code]) => code));
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const code = 'MFM-' + Utilities.getUuid().slice(0, 6).toUpperCase();
+    if (!savedCodes.has(code)) return code;
+  }
+  throw Error('Could not assign a family payment code. Please retry.');
+}
+
+function registerFamily(d, hash, c) {
+  if (d.paymentVersion !== PAYMENT_VERSION) {
+    throw Error('The registration form has changed. Refresh the page before saving your details.');
+  }
+  if (!Array.isArray(d.registrants) || !d.registrants.length || d.registrants.length > MAX_FAMILY_MEMBERS) {
+    throw Error('Submit between 1 and ' + MAX_FAMILY_MEMBERS + ' participants per checkout.');
+  }
+  const details = d.registrants.map(registrant => {
+    if (!registrant || typeof registrant !== 'object' || Array.isArray(registrant)) {
+      throw Error('Provide valid details for each participant.');
+    }
+    return validateRegistration(registrant, false);
+  });
+  return locked(() => {
+    const s = registrationSheet(c);
+    const rows = registrationsFor(s, hash);
+    const family = familyRegistration(s, rows);
+    if (rows.length) {
+      if (!family || family.members.length !== details.length ||
+          details.some((detail, index) => detail.some((value, col) => value !== clean(family.members[index].values[col + 1])))) {
+        throw Error('The submitted details differ from this saved registration. Contact the organizer to correct them.');
+      }
+      return familyState(family);
+    }
+    const column = familyCodeColumn(s, true);
+    const code = newFamilyCode(s, column);
+    const firstRow = s.getLastRow() + 1;
+    const neededRows = firstRow + details.length - 1 - s.getMaxRows();
+    if (neededRows > 0) s.insertRowsAfter(s.getMaxRows(), neededRows);
+    const timestamp = new Date().toISOString();
+    const members = details.map((detail, index) => {
+      const values = new Array(column).fill('');
+      values[0] = timestamp;
+      detail.forEach((value, col) => values[col + 1] = value);
+      values[COL.status] = 'Zelle Pending';
+      values[COL.id] = Utilities.getUuid();
+      values[COL.hash] = hash;
+      values[COL.context] = FAMILY_CONTEXT_PREFIX + details.length + ':' + (index + 1);
+      values[column - 1] = code;
+      return {number:firstRow + index, values};
+    });
+    s.getRange(firstRow, 1, members.length, column).setValues(members.map(row => row.values));
+    return familyState({code, members});
+  });
+}
+
+function familyPayment(s, family, d) {
+  if (d && ['status','selectZelle'].includes(d.action)) return familyState(family);
+  if (!d || d.action !== 'zellePayment') throw Error('This registration uses family checkout with Zelle.');
+  const pending = family.members.filter(row => row.values[COL.status] === 'Zelle Pending');
+  if (pending.length) {
+    s.getRangeList(pending.map(row => 'O' + row.number)).setValue('Zelle');
+    pending.forEach(row => row.values[COL.status] = 'Zelle');
+  }
+  return familyState(family);
+}
+
 // A durable lease serializes one registration, while other families can keep saving.
 // If an execution dies, the lease expires; request IDs and capture markers survive it.
-function withPayment(hash, c, fn) {
+function withPayment(hash, c, fn, request) {
   const lease = Utilities.getUuid();
-  locked(() => {
+  const familyResult = locked(() => {
     const s = registrationSheet(c);
-    const r = rowFor(s, hash);
+    const rows = registrationsFor(s, hash);
+    const family = familyRegistration(s, rows);
+    if (family) return familyPayment(s, family, request);
+    const r = rows[0];
     if (!r) throw Error('Registration not found. Save your details first.');
     if (r.values[COL.lease] && Number(r.values[COL.leaseUntil]) > Date.now()) {
       throw Error('This registration is already processing a payment request. Wait a moment, then refresh.');
     }
     s.getRange(r.number, COL.lease + 1, 1, 2).setValues([[lease, Date.now() + PAYMENT_LEASE_MS]]);
   });
+  if (familyResult) return familyResult;
   const operation = {hash:hash, lease:lease, config:c};
   try { return fn(operation); }
   catch (e) {
@@ -570,23 +736,26 @@ function createOrder(op) {
 function doPost(e) {
   try {
     const contents = e && e.postData && e.postData.contents;
-    if (typeof contents !== 'string' || contents.length > 16000) throw Error('Invalid registration request.');
+    if (typeof contents !== 'string' || contents.length > 32000) throw Error('Invalid registration request.');
     const d = JSON.parse(contents);
     if (!d || typeof d !== 'object' || Array.isArray(d)) throw Error('Invalid registration request.');
     const hash = hashToken(d.token);
     const c = config();
     let result;
-    if (d.action === 'register') result = register(d, hash, c);
+    if (d.action === 'register') result = d.registrants === undefined ? register(d, hash, c) : registerFamily(d, hash, c);
     else if (['createOrder','coordinatorPayment','selectZelle','zellePayment','confirmPayment','status'].includes(d.action)) {
       if (['createOrder','selectZelle','zellePayment'].includes(d.action) && d.paymentVersion !== PAYMENT_VERSION) {
         throw Error('Payment options have changed. Please refresh this page to view the current amounts.');
       }
       if (['createOrder','coordinatorPayment'].includes(d.action)) throw Error('Payments are accepted through Zelle.');
+      if (d.action === 'zellePayment' && d.screenshotSent !== true) {
+        throw Error('Refresh the registration page and confirm that you texted a screenshot of your Zelle payment.');
+      }
       result = withPayment(hash, c, op => {
         if (d.action === 'selectZelle') return selectOfflinePayment(op, 'Zelle Pending');
         if (d.action === 'zellePayment') return zellePayment(op);
         return reconcile(op, true, d.action === 'confirmPayment');
-      });
+      }, d);
     } else throw Error('Unknown action.');
     return jsonOut(result);
   } catch (e) { return jsonOut({ok:false, error:e.message}); }

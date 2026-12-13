@@ -5,8 +5,8 @@ const assert = require('node:assert/strict');
 const appDir = __dirname;
 const harness = fs.readFileSync(path.join(appDir, 'payment-tests.cjs'), 'utf8').split('let passed = 0;')[0];
 const moduleBox = {exports:{}};
-vm.runInNewContext(harness + '\nmodule.exports = {fixture, C};', {require, __dirname:appDir, module:moduleBox, console});
-const {fixture, C} = moduleBox.exports;
+vm.runInNewContext(harness + '\nmodule.exports = {fixture, C, familyRegistrants};', {require, __dirname:appDir, module:moduleBox, console});
+const {fixture, C, familyRegistrants} = moduleBox.exports;
 const scenarios = {
   selectZelle: {action:'selectZelle', setup:f=>{ f.create(); f.order().status='APPROVED'; }, check:f=>{
     assert.equal(f.row()[C.status],'Zelle Pending');assert.equal(f.count('capture'),0);
@@ -14,6 +14,26 @@ const scenarios = {
   }},
   reportZelle: {action:'zellePayment', setup:f=>{f.call('selectZelle');}, check:f=>{
     assert.equal(f.row()[C.status],'Zelle');assert.equal(f.call('status').paid,false);assert.equal(f.orders.size,0);
+  }},
+  saveFamily: {action:'register', token:2, data:{registrants:familyRegistrants()}, setup:()=>{}, check:(f, result)=>{
+    const members=f.familyRows(result.familyPaymentCode);
+    assert.equal(members.length,2);assert.equal(f.rows.length,4);
+    assert.deepEqual(Array.from(members, row=>row[C.status]),['Zelle Pending','Zelle Pending']);
+    assert.equal(f.call('status',2).familyPaymentCode,result.familyPaymentCode);
+    assert.equal(f.row()[C.status],'Pending');assert.equal(f.orders.size,0);
+  }},
+  reportFamily: {action:'zellePayment', token:2, data:{screenshotSent:true}, setup:f=>{
+    const registrants=familyRegistrants();
+    const saved=f.call('register',2,{registrants:[...registrants,{...registrants[0],firstName:'Third'}]});
+    assert.equal(saved.ok,true,JSON.stringify(saved));
+    const first=f.familyRows(saved.familyPaymentCode)[0];
+    first[C.status]='Paid';first[17]='225.00';
+  }, check:(f, result)=>{
+    assert.equal(result.zelleReported,true);assert.equal(result.paid,false);
+    const members=f.familyRows(result.familyPaymentCode);
+    assert.deepEqual(Array.from(members, row=>row[C.status]),['Paid','Zelle','Zelle']);
+    assert.equal(members[0][17],'225.00');
+    assert.equal(f.row()[C.status],'Pending');assert.equal(f.orders.size,0);
   }},
   create: {action:'createOrder', setup:f=>{}, check:f=>{
     assert.equal(f.orders.size, 1); assert.equal(f.row()[C.order], 'ORDER1');
@@ -70,6 +90,7 @@ for (const [name, scenario] of Object.entries(scenarios)) {
   let cases = 0;
   for (const phase of ['before', 'after']) for (let failAt = 1; failAt <= 30; failAt++) {
     const f = fixture(); f.register(); scenario.setup(f);
+    const n = scenario.token || 1;
     let count = 0, failed = false;
     const wrap = operation => (...args) => {
       const call = ++count;
@@ -92,15 +113,15 @@ for (const [name, scenario] of Object.entries(scenarios)) {
     f.ctx.PropertiesService.getScriptProperties = () => {
       const properties = originalProperties(); properties.setProperty = wrap(properties.setProperty); return properties;
     };
-    f.call(scenario.action, 1, scenario.data || {});
+    f.call(scenario.action, n, scenario.data || {});
     sheet.getRange = originalRange;
     f.ctx.SpreadsheetApp.flush = originalFlush;
     f.ctx.PropertiesService.getScriptProperties = originalProperties;
     // Simulate returning after a crashed execution's registration lease expires.
     f.advance(11 * 60 * 1000);
-    const retry = f.call(scenario.action, 1, scenario.data || {});
+    const retry = f.call(scenario.action, n, scenario.data || {});
     assert.equal(retry.ok, true, name + ' ' + phase + ' ' + failAt + ': ' + JSON.stringify(retry));
-    scenario.check(f);
+    scenario.check(f, retry);
     completed++;
     if (failed) { injected++; cases++; }
   }

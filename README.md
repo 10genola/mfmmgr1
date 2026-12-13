@@ -1,8 +1,10 @@
 # MFM registration
 
-Choose one outdoor activity or **Not Interested** when registering. Pay **$225.00 USD** through **Zelle** to **giving@mfmnewyork.org**, then text a screenshot of your payment to **347-636-1866**. The church confirms payment after matching the transfer in its bank account.
+Register up to 10 participants on one form. Use **Add another participant** before paying and complete the required fields for each child. Choose at least one option in each of the two activity sections. Select multiple activities, or choose **Not Interested** by itself within a section.
 
-See **SETUP.md** for installation and updates. Deploy a new version of the existing Apps Script web app before publishing the updated HTML.
+Send the family total of **$225.00 USD per child** through Zelle to **giving@mfmnewyork.org**. Copy the family payment code into the Zelle memo. Text the required screenshot for each transfer to **347-636-1866**. A single transfer and screenshot cover everyone on the form. Confirm that you sent the screenshot before reporting payment. The church checks its bank account and marks each participant paid in **Sheet1**.
+
+See **SETUP.md** for installation and updates. Deploy a new version of the existing Apps Script web app before publishing the HTML to enable family checkout.
 
 - **index.html** — registration form; upload to the static website host.
 - **google-apps-script.js** — backend; paste into Google Apps Script and deploy a new version.

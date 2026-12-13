@@ -1,22 +1,31 @@
 # MFM registration setup
 
-Zelle is the payment method for new registrations and earlier registrations that have yet to start paying. Members send **$225.00 USD** to **giving@mfmnewyork.org**, then text a screenshot of the payment to **347-636-1866**. Earlier registrations that had already selected or reported Zelle keep their **$200.00** amount. The backend continues to reconcile existing PayPal transactions at the original totals.
+Family checkout combines **$225.00 USD per child** into one Zelle payment. Earlier registrations that already selected or reported a **$200.00** Zelle payment retain that amount. Existing PayPal transactions continue to reconcile at their original totals.
 
 ## Updating your existing deployment
 
-Deploy the updated Apps Script before publishing the HTML. Both versions are needed to save the activity choice and display the correct payment instructions.
+Deploy the updated Apps Script web app before publishing the HTML to enable family checkout and payment codes.
 
 1. Open your existing Google Apps Script project.
-2. Replace the contents of its code file with **google-apps-script.js** from this package. Save.
-3. In **Project Settings → Script Properties**, confirm `SPREADSHEET_ID` points to the existing registration workbook. Set `REGISTRATION_SHEET_ID` to the exact destination tab's numeric `gid` from its URL. For a tab with `gid=0`, enter `0`. If the project already has a different saved tab ID, check where earlier registrations are stored before changing the binding. The script upgrades a matching 23-column schema in place.
-4. Select **installRecoveryTrigger** from the function dropdown and click **Run**. Approve permissions if asked. This installs one five-minute payment recovery trigger, replacing an earlier trigger for the same function.
+2. Replace the contents of your existing code file and save. The standalone **Code.gs** and **MFMRegistration.gs** in the deployment ZIP contain the same code. For a project configured with Script Properties, use **google-apps-script.js**.
+3. For the Script Properties version, confirm `SPREADSHEET_ID` points to the existing workbook and `REGISTRATION_SHEET_ID` is the numeric `gid` of the registration tab. For `gid=0`, enter `0`. If the saved tab ID differs, check where earlier registrations are stored before changing the binding.
+4. If you need to set up payment recovery for existing PayPal orders, run **installRecoveryTrigger** and approve permissions if asked. It sets up one five-minute recovery trigger.
 5. Choose **Deploy → Manage deployments → Edit (pencil) → New version → Deploy**. Editing the existing deployment preserves its `/exec` URL. If you create a new deployment, update `GOOGLE_SHEET_URL` in **index.html** to its new `/exec` URL before publishing.
-6. Publish **index.html** through Cloudflare Pages, then refresh the registration page. Anyone with an older unsubmitted form open should refresh before saving a new registration.
+6. Publish **index.html** through Cloudflare Pages, then refresh the registration page to use the family form.
 7. Complete the sandbox checks below before accepting real payments.
 
-The Activities section requires one choice from **Climbing Towers**, **Pedal Carts**, **Archery**, **Giant Swing**, **Rappelling**, **Giant Ladder**, **Axe Throwing**, or **Not Interested**. Column N stores the chosen label under **Outdoor Activities**. The migration renames **Outdoor Sports** or **Zipline**, preserves prior selections, labels older zip line answers as **Zip line: Yes** or **Zip line: No**, and keeps organizer notes and payment data in place.
+## Registering a family
 
-Waivers & Consent has one download link and one Yes/No question covering the Retreat Release Waiver forms. **Yes is required before a new registration can continue.** An unanswered question or No stops the form before saving or showing payment options. The explicit Yes is saved to both existing waiver columns for compatibility. Deploy this updated Apps Script to enforce the same requirement on direct registration requests and older browser pages. Existing saved registrations are not rewritten by this change.
+Use **Add another participant** before paying. The form supports up to 10 participants. Complete all required fields for each child and select at least one option in each activity section. You can select multiple activities or choose **Not Interested** by itself in that section.
+
+| Section | Options |
+| --- | --- |
+| Retreat Activities 1 | Climbing Towers, Pedal Carts, Archery, Giant Swing, Rappelling, Giant Ladder, Axe Throwing, Not Interested |
+| Retreat Activities 2 | Basketball, Soccer, Volleyball, Chess, Checkers, Not Interested |
+
+**Sheet1** receives one row per participant. The rows share a **Family Payment Code**, and column N (**Outdoor Activities**) stores both activity groups with their section labels. Previously saved registrations retain their original selections. The migration renames **Outdoor Sports** or **Zipline** and labels older zip line answers as **Zip line: Yes** or **Zip line: No**.
+
+The Retreat Release Waiver forms must be complete for each participant. Select **Yes** in the waiver section for each child before saving and continuing to payment. The script stores the answer in both existing waiver columns for compatibility.
 
 The original older POC sheet without registration IDs and token hashes cannot be converted automatically. Keep that sheet for reconciliation and start a blank spreadsheet if you are upgrading from that original version. A sheet whose first 23 headers match this package upgrades automatically.
 
@@ -47,28 +56,34 @@ Open http://127.0.0.1:8090/ . For public use, upload `index.html` to an HTTPS st
 
 ## Payment behavior
 
-- A new registration is **Pending** at **$225.00 USD**. The server validates the activity choice and other required fields, requires **Yes** for the waiver and release, saves the record, and returns its reference before offering Zelle.
-- A corrected form resubmission can update a Pending row before payment starts. After payment starts or a payment report is saved, ask the organizer to correct the record. Retrying identical details keeps the same registration.
-- Opening the main registration URL always shows a fresh form, even in a tab that previously submitted a registration. Once a valid form is submitted, its URL gains a `registration` reference. Refreshing that specific page restores the same submission, including after a lost save response. The reference is not a credential: its secret token stays in session storage in that browser tab. A continuation link without its matching token opens the form. Separate references keep earlier submissions distinct when using browser history. To register another participant, open the main URL again; siblings may share an email.
+- The server validates the required fields and waivers for every participant and saves the rows as **Zelle Pending** with instructions for the combined total.
+- Retrying identical details restores the same registration. Ask the organizer to correct a record once its payment method or report is recorded.
+- Opening the main registration URL starts a fresh form. After saving, refresh the URL containing the `registration` reference in the original browser tab to restore the submission, including after a lost save response. The access token stays in session storage in that tab.
 - Each registration has a short-lived payment operation lock. PayPal calls run outside the shared spreadsheet lock so other families can keep registering. If an execution stops unexpectedly, its operation lock expires after ten minutes.
 - Background recovery checks up to ten earlier Pending PayPal orders per run. It can capture an approved order after the browser closes and record **Paid** once there is a completed capture matching the saved amount, recipient, currency, and registration. Apps Script retains the saved request IDs to reconcile interrupted payments safely.
 - If an earlier online payment is pending or unresolved, wait for reconciliation before asking the member to send a Zelle payment.
 
 ## Zelle payments
 
-After saving the form, follow the Zelle instructions on the confirmation page. Send the amount shown to **giving@mfmnewyork.org** from your bank's app, then text a screenshot of the payment to **347-636-1866**. Include the participant's name and registration reference in the transfer memo when space allows.
+After saving the form or reopening a saved unpaid registration, the page automatically displays three steps when the server records **Zelle Pending**.
 
-After sending the payment and text, use the report button on the page to record **Zelle** status. The church then verifies the transfer in its bank account.
+1. Send the full amount shown through Zelle to **giving@mfmnewyork.org**. Copy the short **Family Payment Code** into the Zelle memo. A single combined transfer covers every participant on the form.
+2. Text a payment screenshot and the short payment code to **347-636-1866**. One screenshot is required for each transfer. One combined transfer needs one screenshot for the entire family.
+3. Confirm the screenshot was sent, then report payment. The church checks the transfer in its bank account before confirming the registrations.
+
+Earlier individual registrations continue to use their displayed registration reference. Refresh any previously opened payment page to load the required screenshot confirmation before reporting payment.
+
+If the payment instructions fail to load temporarily, use the retry button to load them.
 
 | Payment Status | Meaning | Organizer action |
 | --- | --- | --- |
 | Pending | Registration saved; payment not confirmed | Await payment |
-| Zelle Pending | Member selected Zelle | Await transfer and report |
-| Zelle | Member reports sending a transfer | Check the church's bank activity |
+| Zelle Pending | Zelle instructions are ready | Await transfer and report |
+| Zelle | Member reports payment and confirms sending the required screenshot | Check the church's bank activity |
 | Coordinator | Member previously reported paying a coordinator | Confirm receipt with that coordinator |
 | Paid | Online payment verified, or receipt confirmed by organizer | Registration confirmed |
 
-To confirm a Zelle transfer, match the bank receipt to the participant, registration reference, and recorded fee. Change **Payment Status** to **Paid**. You can record the verified amount in **Paid Amount**, the receipt date in **Paid At**, and the bank reference in an organizer Notes column after AD.
+To confirm a family payment, match the texted screenshot and the actual bank receipt to the **Family Payment Code** and total. Filter **Sheet1** by that code and mark each associated row **Paid**. Record the amount for each participant in **Paid Amount** and the receipt date in **Paid At**. For earlier individual payments, match by the existing registration reference.
 
 ## Earlier coordinator payments
 
@@ -78,11 +93,11 @@ Earlier coordinator reports remain in **Coordinator** status while the church ve
 
 Point a test copy of **index.html** at a sandbox Apps Script deployment backed by a test spreadsheet. Use separate sandbox buyer and recipient accounts for earlier PayPal checkouts. For the Zelle steps, simulate reporting a transfer in the form.
 
-1. Submit without selecting an activity and verify the form requires a choice. Select one activity, save, and verify one **Pending** row with the chosen label in column N and a registration reference. Repeat with **Not Interested** on a fresh form.
-2. Refresh or retry a save in the same tab and verify the same registration reference and row. Open the main registration URL to register a sibling with the same email and verify a separate row.
-3. Choose Zelle and verify **Zelle Pending**, **$225.00**, **giving@mfmnewyork.org**, and **347-636-1866**. Use the report button to simulate sending the payment and screenshot. Verify **Zelle** in the sheet and pending verification after refreshing. Mark the test row **Paid** to simulate bank verification and confirm the page updates.
-4. Restore earlier sandbox records. Verify a selected or reported Zelle payment retains its **$200.00** amount, a coordinator report retains **Coordinator** status, and an unstarted registration receives the current **$225.00** Zelle instructions. For an existing approved PayPal order, verify recovery records the original amount and a matching capture.
-5. Move another tab before the registration tab and add a Notes column after AD. Verify that the original registration tab still receives updates and that older records and notes are intact.
+1. Add a second participant. Check that each child's required fields, activity groups, and waiver are validated. Select multiple activities in one section, then verify that selecting **Not Interested** clears the other choices in that section.
+2. Submit the form and verify two participant rows with the same **Family Payment Code**, the correct activity selections in column N, and a **$450.00** family total. Refresh or retry the save and verify the same rows and payment code.
+3. Verify both rows reach **Zelle Pending** and the page displays the combined Zelle payment instructions. Confirm the page requires the screenshot acknowledgment before reporting payment. Simulate reporting the payment and verify **Zelle** for both rows. Mark the two test rows **Paid** and confirm the page updates after refreshing.
+4. Restore earlier sandbox records. Verify a selected or reported Zelle payment retains its **$200.00** amount, a coordinator report retains **Coordinator** status, and an unstarted registration automatically receives the current **$225.00** Zelle instructions. Verify an unresolved earlier online payment keeps the Zelle instructions hidden. For an existing approved PayPal order, verify recovery records the original amount and a matching capture.
+5. Move another tab before the registration tab and add a Notes column to the right of the app-managed columns. Verify that the original registration tab still receives updates and that older records and notes are intact.
 
 Run `node run-checks.cjs` for every offline check. This runs JavaScript syntax checks, the regression suite in `payment-tests.cjs`, and the interrupted-write suite in `failure-tests.cjs`. It tests server validation, migration, payment verification, legacy price preservation, Zelle and coordinator races, retry behavior, expired-order handling, recovery, and frontend confirmation callbacks using simulated Google and PayPal services. It does not test Google deployment permissions, browser CORS, account credentials, or PayPal's hosted checkout. No account credentials or money are used by this suite.
 
@@ -92,7 +107,7 @@ For the full-page browser suite, install Playwright and Chromium (`npm install -
 
 - Check **Last Payment Check** and **Payment Error** in the spreadsheet. API errors return JSON with `ok:false`, so an Apps Script execution marked Completed does not by itself mean a payment succeeded.
 - The automatic `REGISTRATION_TAB_<spreadsheet ID>` Script Property pins the registration tab. Keep it intact when it matches the intended tab. The script stops if the configured `REGISTRATION_SHEET_ID` disagrees with this pin or the selected tab is missing. Review the existing registrations and payment records before changing a conflicting pin.
-- You may add organizer columns, such as Notes, **after column AD**. The app only reads and writes its own first 30 columns.
+- Add organizer columns, such as Notes, to the right of the app-managed columns. Use the **Family Payment Code** header to locate and filter the family payment column.
 - Keep the payment tracking columns intact. **PayPal Context** stores quote details for earlier PayPal orders and the current Zelle fee for new payments. Review unresolved PayPal orders in the recipient's PayPal account before changing payment status.
 - If a create-order response was lost and could not be recovered within five hours, the app asks for organizer assistance. It does not assume an old idempotency key still prevents duplicates indefinitely.
 - If you switch PayPal environment, merchant, or Client ID, existing checkouts are blocked from being reused under the different configuration. Use a separate spreadsheet for live registrations.

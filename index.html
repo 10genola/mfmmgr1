@@ -322,6 +322,15 @@
     margin-bottom: 18px;
   }
   .payment-placeholder .submit-btn { margin: 4px auto 14px; }
+  .family-summary { margin: 0 auto 20px; max-width: 420px; text-align: left; }
+  .family-summary h4 { margin-bottom: 8px; }
+  .family-summary ul { list-style: none; padding: 0; }
+  .family-summary li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.25); }
+  .family-summary li span { min-width: 0; overflow-wrap: anywhere; }
+  .family-summary p { margin: 8px 0 0; color: var(--white); }
+  .add-participant, .remove-participant { background: transparent; color: var(--white); border: 1px solid currentColor; border-radius: 8px; font: inherit; cursor: pointer; }
+  .add-participant { padding: 10px 16px; margin-bottom: 12px; }
+  .remove-participant { padding: 5px 9px; }
   .payment-placeholder .submit-note {
     color: rgba(255,255,255,0.45);
     justify-content: center;
@@ -392,12 +401,18 @@
   .payment-choice { width: 100%; padding: 13px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer;
     background: #e6f4ec; color: #143b29; border: 1px solid #e6f4ec; margin-top: 16px; }
   .payment-choice:hover { filter: brightness(1.08); }
-  .payment-choice:focus-visible, .zelle-screenshot-link:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
+  .payment-choice:focus-visible, .zelle-screenshot-link:focus-visible,
+  .add-participant:focus-visible, .remove-participant:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
   button:disabled { cursor: wait; opacity: .7; }
   .payment-steps { margin-top: 12px; padding-left: 1.25rem; }
   .payment-steps li + li { margin-top: 12px; }
   .zelle-recipient { color: #fff; font-weight: 700; overflow-wrap: anywhere; }
   .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
+  .checkout-participants { padding: 0; margin: 12px 0 0; list-style: none; overflow-wrap: anywhere; }
+  .payment-confirmation { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
+  .payment-confirmation input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; accent-color: #7edba8; }
+  .payment-option .payment-choice:disabled { cursor: default; }
+  #success-msg .copy-status { font-size: 13px; }
   #payment-status:not(:empty) { padding: 14px 0; }
   .registration-footer {
     padding: 20px 24px; text-align: center; font-size: 14px; line-height: 1.5;
@@ -651,12 +666,18 @@
     <div id="val-summary">&#9888;&#65039; Please complete all required fields and confirmations before continuing.</div>
     <div class="payment-placeholder">
       <div class="pay-icon">&#128179;</div>
-      <h3>Registration Fee: <span id="feeAmount">$225.00</span></h3>
+      <h3><span id="feeAmount">$225.00</span> per participant</h3>
       <p>
         <strong>Pay with Zelle</strong><br/>
-        Text a screenshot of your payment to the organizer after paying.
+        A screenshot of your Zelle payment is required. Registering siblings? Add each participant before paying once for everyone.
       </p>
-      <button type="submit" class="submit-btn">Save details & continue &rarr;</button>
+      <div id="family-summary" class="family-summary" hidden>
+        <h4>Participants added</h4>
+        <ul id="family-participants"></ul>
+        <p id="family-total" role="status"></p>
+      </div>
+      <button type="button" class="add-participant" id="add-participant">Add another participant</button>
+      <button type="submit" class="submit-btn">See Zelle payment instructions</button>
       <p class="submit-note">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0">
           <rect x="3" y="11" width="18" height="11" rx="2"/>
@@ -693,6 +714,7 @@
 const GOOGLE_SHEET_URL = 'https://script.google.com/macros/s/AKfycbwzM3VvESZjH91e916PPH2P5sk8GYim1k8rxDm6QzhnIXxbkfZt_JCJQ1ZuoG4Ruj_upQ/exec';   // from Apps Script "Deploy → Web app"
 const EVENT_PRICE      = '225.00';                        // registration fee in USD
 const PAYMENT_VERSION  = 3; // Must match the deployed Apps Script payment options.
+const MAX_PARTICIPANTS = 10;
 // ============================================================
 
 // Keep displayed fee in sync with EVENT_PRICE
@@ -758,9 +780,7 @@ activityGroups.forEach(name => {
   });
 });
 
-// Submit
-document.getElementById('regForm').addEventListener('submit', function(e){
-  e.preventDefault();
+function readParticipant() {
   var valid = true;
 
   // Text / select
@@ -811,7 +831,7 @@ document.getElementById('regForm').addEventListener('submit', function(e){
   summary.style.display='none';
 
   // Collect data
-  var data = {
+  return {
     firstName:   document.getElementById('firstName').value.trim(),
     lastName:    document.getElementById('lastName').value.trim(),
     email:       document.getElementById('email').value.trim(),
@@ -826,22 +846,82 @@ document.getElementById('regForm').addEventListener('submit', function(e){
     // The combined answer covers both existing waiver columns in the spreadsheet.
     release:     radio('waiver'),
     activities1: selectedActivities('activities1'),
-    activities2: selectedActivities('activities2'),
-    timestamp:   new Date().toISOString(),
-    paymentStatus: 'Pending'
+    activities2: selectedActivities('activities2')
   };
+}
 
-  // Disable submit button while we save
-  var submitBtn = document.querySelector('.submit-btn');
+const queuedParticipants = [];
+const form = document.getElementById('regForm');
+const addParticipant = document.getElementById('add-participant');
+const submitBtn = form.querySelector('.submit-btn');
+const submitLabel = submitBtn.textContent;
+const childFieldIds = ['firstName','lastName','grade'];
+const childChoices = form.querySelectorAll('input[name="gender"], input[name="shirt"], input[name="activities1"], input[name="activities2"], input[name="waiver"]');
+let savingRegistrations = false;
+
+function showQueuedParticipants() {
+  const list = document.getElementById('family-participants');
+  list.replaceChildren();
+  queuedParticipants.forEach((participant, index) => {
+    const item = document.createElement('li');
+    const name = document.createElement('span');
+    name.textContent = participant.firstName+' '+participant.lastName;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'remove-participant';
+    remove.textContent = 'Remove';
+    remove.setAttribute('aria-label', 'Remove '+name.textContent);
+    remove.disabled = savingRegistrations;
+    remove.onclick = () => {
+      queuedParticipants.splice(index, 1);
+      showQueuedParticipants();
+      submitBtn.focus();
+    };
+    item.append(name,remove);
+    list.appendChild(item);
+  });
+  document.getElementById('family-summary').hidden = queuedParticipants.length === 0;
+  document.getElementById('family-total').textContent = '$'+(queuedParticipants.length*Number(EVENT_PRICE)).toFixed(2)+' for participants added';
+  addParticipant.disabled = savingRegistrations || queuedParticipants.length >= MAX_PARTICIPANTS-1;
+}
+
+addParticipant.addEventListener('click', () => {
+  const participant = readParticipant();
+  if (!participant) return;
+  queuedParticipants.push(participant);
+  showQueuedParticipants();
+  childFieldIds.forEach(id => { document.getElementById(id).value = ''; });
+  childChoices.forEach(input => { input.checked = false; });
+  const firstName = document.getElementById('firstName');
+  firstName.focus({preventScroll:true});
+  firstName.scrollIntoView({behavior:'smooth',block:'center'});
+});
+
+form.addEventListener('submit', function(e){
+  e.preventDefault();
+  if (savingRegistrations) return;
+  const hasDraft = childFieldIds.some(id => document.getElementById(id).value.trim()) ||
+    Array.from(childChoices).some(input => input.checked);
+  let registrants = [...queuedParticipants];
+  if (hasDraft || registrants.length===0) {
+    const participant = readParticipant();
+    if (!participant) return;
+    registrants.push(participant);
+  }
+
+  savingRegistrations = true;
+  showQueuedParticipants();
   submitBtn.disabled = true;
   submitBtn.textContent = 'Saving...';
 
-  api({action:'register', ...data}).then(function(result){
+  api({action:'register', registrants}).then(function(result){
     showSuccessAndPay(result);
   }).catch(function(err){
     alert('Registration could not be confirmed as saved. '+err.message+' Retry with the same details.');
+    savingRegistrations = false;
+    showQueuedParticipants();
     submitBtn.disabled = false;
-    submitBtn.textContent = 'Save details & continue →';
+    submitBtn.textContent = submitLabel;
   });
 });
 
@@ -919,9 +999,25 @@ function showSuccessAndPay(result) {
   message.id='payment-status';
   message.setAttribute('role','status');
   const validReference=typeof result.registrationId==='string' && result.registrationId.length>0;
-  if (validReference) add(container,'p','Registration reference: '+result.registrationId,'payment-reference');
+  const paymentCode=result.familyPaymentCode;
+  const participants=result.participants;
+  const familyCheckout=typeof paymentCode==='string' && /^MFM-[0-9A-F]{6}$/.test(paymentCode) &&
+    Array.isArray(participants) && participants.length>0 && participants.length<=MAX_PARTICIPANTS &&
+    participants.every(name => typeof name==='string' && name.trim());
+  if (familyCheckout) {
+    const names=add(container,'ul',null,'checkout-participants');
+    names.setAttribute('aria-label','Participants in this payment');
+    participants.forEach(name => add(names,'li',name));
+    const label=participants.length>1 ? 'Family payment code: ' : 'Payment code: ';
+    add(container,'p',label+paymentCode,'payment-reference');
+  } else if (validReference) {
+    add(container,'p','Registration reference: '+result.registrationId,'payment-reference');
+  }
+  const validAmount=familyCheckout
+    ? (Number(EVENT_PRICE)*participants.length).toFixed(2)===result.registrationAmount
+    : paymentCode===undefined && [EVENT_PRICE,'200.00'].includes(result.registrationAmount);
   const paymentsReady=validReference && result.paymentVersion===PAYMENT_VERSION &&
-    [EVENT_PRICE,'200.00'].includes(result.registrationAmount) &&
+    validAmount &&
     result.zelleRecipient==='giving@mfmnewyork.org' && result.zelleScreenshotPhone==='347-636-1866';
   if (!paymentsReady) {
     message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
@@ -935,17 +1031,46 @@ function showSuccessAndPay(result) {
   instructions.hidden=true;
   add(instructions,'h3','What to do next');
   const steps=add(instructions,'ol',null,'payment-steps');
-  const transfer=add(add(steps,'li'),'p','Send '+amount+' with Zelle in your bank’s app to ');
+  const transferStep=add(steps,'li');
+  const transfer=add(transferStep,'p','Send '+amount+' with Zelle in your bank’s app to ');
   const recipient=add(transfer,'strong',null,'zelle-recipient');
-  add(transfer,'span','. Include the participant’s name and registration reference in the payment memo, if space allows.');
-  const screenshot=add(add(steps,'li'),'p','Text a screenshot of your completed Zelle payment to ');
+  if (familyCheckout) {
+    add(transfer,'span','. Enter '+paymentCode+' in the Zelle memo.');
+    const copy=add(transferStep,'button','Copy Zelle memo','payment-choice');
+    copy.type='button';
+    const copyStatus=add(transferStep,'p',null,'copy-status');
+    copyStatus.setAttribute('role','status');
+    copy.onclick=async () => {
+      try {
+        await navigator.clipboard.writeText(paymentCode);
+        copyStatus.textContent='Payment code copied.';
+      } catch(e) {
+        copyStatus.textContent='Enter '+paymentCode+' in the Zelle memo.';
+      }
+    };
+  } else {
+    add(transfer,'span','. Include the participant’s name and registration reference in the payment memo, if space allows.');
+  }
+  const screenshotStep=add(steps,'li');
+  add(screenshotStep,'strong','Screenshot required');
+  const screenshot=add(screenshotStep,'p','Text a screenshot of your completed Zelle payment to ');
   const screenshotLink=add(screenshot,'a',null,'zelle-screenshot-link');
-  add(screenshot,'span','. Include the participant’s name and registration reference in your text.');
-  add(add(steps,'li'),'p','After sending the payment and the screenshot, click the button below.');
+  add(screenshot,'span',familyCheckout
+    ? '. Include '+paymentCode+' in your text so we can match your payment.'
+    : '. Include the participant’s name and registration reference in your text.');
+  if (familyCheckout && participants.length>1) add(screenshotStep,'p','One screenshot of the combined payment covers everyone listed above.');
+  const confirmation=add(instructions,'label',null,'payment-confirmation');
+  const screenshotSent=add(confirmation,'input');
+  screenshotSent.type='checkbox';
+  screenshotSent.id='zelle-screenshot-sent';
+  screenshotSent.required=true;
+  add(confirmation,'span','I texted the Zelle payment screenshot');
   const reportZelle=add(instructions,'button','I paid and texted the screenshot','payment-choice');
   reportZelle.type='button';
+  reportZelle.disabled=true;
   let busy=false;
   let blocked=false;
+  screenshotSent.onchange=()=> { reportZelle.disabled=busy || blocked || !screenshotSent.checked; };
   function display(state) {
     blocked=Boolean(state.paid || state.coordinatorReported || state.paymentProcessing || state.zelleReported);
     instructions.hidden=true;
@@ -963,24 +1088,28 @@ function showSuccessAndPay(result) {
       message.textContent='Payment is still processing. Please refresh to check its status before sending another payment.';
     } else if (state.zelleSelected) {
       instructions.hidden=Boolean(state.zelleReported);
+      transferStep.hidden=Boolean(state.familyPaymentUnderReview);
       recipient.textContent=state.zelleRecipient;
       screenshotLink.textContent=state.zelleScreenshotPhone;
       screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
       heading.textContent=state.zelleReported ? 'Zelle payment reported' : 'Complete your Zelle payment';
-      intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'Your details are saved. Your registration will be confirmed once payment is verified.';
-      message.textContent=state.zelleReported ? 'Send screenshot of payment to '+state.zelleScreenshotPhone : '';
+      intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt.' : 'Your details are saved. Your registration will be confirmed once payment is verified.';
+      message.textContent=state.familyPaymentUnderReview && !state.zelleReported
+        ? 'The church is reviewing this payment. Text your screenshot and confirm below.' : '';
     }
   }
   async function zelleAction(action, pendingText) {
-    if (busy || blocked) return;
+    const reporting=action==='zellePayment';
+    if (busy || blocked || (reporting && !screenshotSent.checked)) return;
     busy=true;
     retryZelle.hidden=true;
     reportZelle.disabled=true;
     message.textContent=pendingText;
     try {
-      const state=await api({action});
+      const state=await api(reporting ? {action,screenshotSent:true} : {action});
       const priorPayment=state.paid || state.coordinatorReported || state.paymentProcessing;
       if (state.paymentVersion!==PAYMENT_VERSION || state.registrationId!==result.registrationId ||
+          state.familyPaymentCode!==result.familyPaymentCode ||
           (!priorPayment && state.registrationAmount!==result.registrationAmount) || state.zelleRecipient!==result.zelleRecipient ||
           state.zelleScreenshotPhone!==result.zelleScreenshotPhone) {
         blocked=true;
@@ -997,8 +1126,8 @@ function showSuccessAndPay(result) {
         (retryZelle.hidden ? ' Please refresh before trying again.' : '');
     }
     finally {
-      reportZelle.disabled=blocked;
       busy=false;
+      screenshotSent.onchange();
     }
   }
   const loadInstructions=()=>zelleAction('selectZelle','Preparing your Zelle instructions…');
