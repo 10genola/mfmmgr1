@@ -196,7 +196,7 @@ function checkoutContext(r) {
   return value;
 }
 function onlineAmount(r) { return checkoutContext(r).amount; }
-function validateRegistration(d, allowLegacy, savedActivity) {
+function validateRegistration(d, allowLegacy, savedRow) {
   const values = {};
   FORM_FIELDS.forEach(key => {
     const limit = key === 'email' ? 254 : key === 'phone' ? 40 : 100;
@@ -220,29 +220,43 @@ function validateRegistration(d, allowLegacy, savedActivity) {
     throw Error('Please complete the Retreat Release Waiver forms and select Yes to continue.');
   }
   // Store the explicit Yes answers; never turn a No into confirmation.
-  return [...FORM_FIELDS.map(key => clean(values[key])), selectedActivities(d, allowLegacy, savedActivity)];
+  const details = FORM_FIELDS.map(key => clean(values[key]));
+  const savedActivity = savedRow && savedRow.values[COL.activity];
+  return [...details, selectedActivities(d, allowLegacy, savedActivity,
+    savedRow && matchesRegistrationDetails(savedRow, details))];
 }
-function selectedActivities(d, allowLegacy, savedActivity) {
+function matchesRegistrationDetails(row, details) {
+  return details.every((value, index) => value === clean(row.values[index + 1]));
+}
+
+function selectedActivities(d, allowLegacy, savedActivity, unchangedDetails) {
   if (ACTIVITY_GROUPS.some(group => d[group.field] !== undefined)) {
-    return ACTIVITY_GROUPS.map(group => {
+    let multipleGroup;
+    const formatted = ACTIVITY_GROUPS.map(group => {
       const selected = d[group.field];
       if (!Array.isArray(selected) || !selected.length) {
-        throw Error('Choose at least one option in ' + group.label + '.');
+        throw Error('Choose exactly one option in ' + group.label + '.');
       }
       if (selected.length > group.options.length || new Set(selected).size !== selected.length ||
           selected.some(activity => !group.options.includes(activity))) {
-        throw Error('Choose valid options in ' + group.label + '.');
+        throw Error('Choose a valid option in ' + group.label + '.');
       }
       if (selected.length > 1 && selected.includes('Not Interested')) {
-        throw Error('Select Not Interested on its own in ' + group.label + '.');
+        throw Error('Choose exactly one option in ' + group.label + '.');
       }
+      if (selected.length > 1 && !multipleGroup) multipleGroup = group.label;
       return group.label + ': ' + group.options.filter(activity => selected.includes(activity)).join(', ');
     }).join(' | ');
+    // An earlier form allowed multiple choices. Replaying such a saved submission must not change it.
+    if (multipleGroup && (!unchangedDetails || formatted !== savedActivity)) {
+      throw Error('Choose exactly one option in ' + multipleGroup + '.');
+    }
+    return formatted;
   }
   // Older forms can retry the original saved activity. All new records need both groups.
   const previous = legacySelectedActivity(d, allowLegacy);
   if (previous !== null && previous === savedActivity) return previous;
-  throw Error('Choose at least one option in each activity section. Refresh the page if you are using an older form.');
+  throw Error('Choose exactly one option in each activity section. Refresh the page if you are using an older form.');
 }
 function legacySelectedActivity(d, allowLegacy) {
   if (ACTIVITY_GROUPS.some(group => group.options.includes(d.activity))) return d.activity;
@@ -263,7 +277,7 @@ function register(d, hash, c) {
     if (!allowLegacy && d.paymentVersion !== PAYMENT_VERSION) {
       throw Error('The registration form has changed. Refresh the page before saving your details.');
     }
-    const details = validateRegistration(d, allowLegacy, r && r.values[COL.activity]);
+    const details = validateRegistration(d, allowLegacy, r);
     if (!r) {
       const values = [new Date().toISOString(), ...details,
         'Pending','','','',Utilities.getUuid(),hash,'','',''];
@@ -271,7 +285,7 @@ function register(d, hash, c) {
       values[COL.context] = ZELLE_CHECKOUT_CONTEXT;
       s.appendRow(values);
       r = rowFor(s, hash);
-    } else if (details.some((value, i) => value !== clean(r.values[i + 1]))) {
+    } else if (!matchesRegistrationDetails(r, details)) {
       const active = r.values[COL.lease] && Number(r.values[COL.leaseUntil]) > Date.now();
       if (r.values[COL.status] !== 'Pending' || active || r.values[COL.order] ||
           r.values[COL.createKey] || r.values[COL.captureRequested] || r.values[COL.history]) {
@@ -360,19 +374,19 @@ function registerFamily(d, hash, c) {
   if (!Array.isArray(d.registrants) || !d.registrants.length || d.registrants.length > MAX_FAMILY_MEMBERS) {
     throw Error('Submit between 1 and ' + MAX_FAMILY_MEMBERS + ' participants per checkout.');
   }
-  const details = d.registrants.map(registrant => {
-    if (!registrant || typeof registrant !== 'object' || Array.isArray(registrant)) {
-      throw Error('Provide valid details for each participant.');
-    }
-    return validateRegistration(registrant, false);
-  });
   return locked(() => {
     const s = registrationSheet(c);
     const rows = registrationsFor(s, hash);
     const family = familyRegistration(s, rows);
+    const details = d.registrants.map((registrant, index) => {
+      if (!registrant || typeof registrant !== 'object' || Array.isArray(registrant)) {
+        throw Error('Provide valid details for each participant.');
+      }
+      return validateRegistration(registrant, false, family && family.members[index]);
+    });
     if (rows.length) {
       if (!family || family.members.length !== details.length ||
-          details.some((detail, index) => detail.some((value, col) => value !== clean(family.members[index].values[col + 1])))) {
+          details.some((detail, index) => !matchesRegistrationDetails(family.members[index], detail))) {
         throw Error('The submitted details differ from this saved registration. Contact the organizer to correct them.');
       }
       return familyState(family);
