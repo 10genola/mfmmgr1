@@ -387,16 +387,15 @@
   #success-msg [hidden] { display: none !important; }
   .payment-option { text-align: left; border: 1px solid #b7ccbf; border-radius: 16px; padding: 24px; margin-top: 20px; }
   .payment-option h3 { margin: 0 0 8px; font-size: 18px; }
-  .payment-total { font-size: 26px; font-weight: 700; }
   #success-msg .payment-reference { font-size: 12px; overflow-wrap: anywhere; margin-top: 12px; }
   .payment-choice { width: 100%; padding: 13px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer;
     background: #e6f4ec; color: #143b29; border: 1px solid #e6f4ec; margin-top: 16px; }
   .payment-choice:hover { filter: brightness(1.08); }
   .payment-choice:focus-visible, .zelle-screenshot-link:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
   button:disabled { cursor: wait; opacity: .7; }
-  .payment-unavailable button:disabled { cursor: not-allowed; opacity: 1; }
-  #success-msg .zelle-recipient { color: #fff; font-size: 18px; font-weight: 700; overflow-wrap: anywhere; margin: 12px 0; }
-  #success-msg .zelle-screenshot { margin-top: 12px; }
+  .payment-steps { margin-top: 12px; padding-left: 1.25rem; }
+  .payment-steps li + li { margin-top: 12px; }
+  .zelle-recipient { color: #fff; font-weight: 700; overflow-wrap: anywhere; }
   .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
   #payment-status:not(:empty) { padding: 14px 0; }
   @media (max-width: 500px) {
@@ -589,7 +588,7 @@
   <div class="section">
     <div class="section-title">Activities</div>
     <fieldset class="activities-list" id="activityGroup" aria-describedby="activities-help err-activity">
-      <legend>Outdoor Activities <span class="req" aria-hidden="true">*</span></legend>
+      <legend>Retreat Activities <span class="req" aria-hidden="true">*</span></legend>
       <p class="activities-help" id="activities-help">Select one option.</p>
       <div class="activities-options">
         <label class="activities-choice" for="activity-climbing-towers"><input type="radio" name="activity" id="activity-climbing-towers" value="Climbing Towers" required/>Climbing Towers</label>
@@ -599,9 +598,14 @@
         <label class="activities-choice" for="activity-rappelling"><input type="radio" name="activity" id="activity-rappelling" value="Rappelling" required/>Rappelling</label>
         <label class="activities-choice" for="activity-giant-ladder"><input type="radio" name="activity" id="activity-giant-ladder" value="Giant Ladder" required/>Giant Ladder</label>
         <label class="activities-choice" for="activity-axe-throwing"><input type="radio" name="activity" id="activity-axe-throwing" value="Axe Throwing" required/>Axe Throwing</label>
+        <label class="activities-choice" for="activity-basketball"><input type="radio" name="activity" id="activity-basketball" value="Basketball" required/>Basketball</label>
+        <label class="activities-choice" for="activity-soccer"><input type="radio" name="activity" id="activity-soccer" value="Soccer" required/>Soccer</label>
+        <label class="activities-choice" for="activity-volleyball"><input type="radio" name="activity" id="activity-volleyball" value="Volleyball" required/>Volleyball</label>
+        <label class="activities-choice" for="activity-chess"><input type="radio" name="activity" id="activity-chess" value="Chess" required/>Chess</label>
+        <label class="activities-choice" for="activity-checkers"><input type="radio" name="activity" id="activity-checkers" value="Checkers" required/>Checkers</label>
         <label class="activities-choice" for="activity-not-interested"><input type="radio" name="activity" id="activity-not-interested" value="Not Interested" required/>Not Interested</label>
       </div>
-      <span class="field-error" id="err-activity">Please select an outdoor activity or Not Interested.</span>
+      <span class="field-error" id="err-activity">Please select an activity or Not Interested.</span>
     </fieldset>
   </div>
 
@@ -857,7 +861,7 @@ function showSuccessAndPay(result) {
   const heading=panel.querySelector('h2');
   const intro=panel.querySelector('p');
   heading.textContent='Thank you for registering';
-  intro.textContent='Your details are saved. Continue to pay with Zelle. Your registration will be confirmed once payment is verified.';
+  intro.textContent='Your details are saved. Your registration will be confirmed once payment is verified.';
   const container=document.getElementById('payment-container');
   container.replaceChildren();
   function add(parent, tag, text, className) {
@@ -875,35 +879,31 @@ function showSuccessAndPay(result) {
   const paymentsReady=validReference && result.paymentVersion===PAYMENT_VERSION &&
     [EVENT_PRICE,'200.00'].includes(result.registrationAmount) &&
     result.zelleRecipient==='giving@mfmnewyork.org' && result.zelleScreenshotPhone==='347-636-1866';
-  const amount='$'+(paymentsReady ? result.registrationAmount : EVENT_PRICE);
-  const zelle=add(container,'section',null,paymentsReady ? 'payment-option' : 'payment-option payment-unavailable');
-  add(zelle,'h3','Zelle');
-  add(zelle,'div',amount,'payment-total');
-  add(zelle,'p','Pay the registration fee through Zelle in your bank’s app.');
-  const chooseZelle=add(zelle,'button','Pay with Zelle','payment-choice');
-  chooseZelle.type='button';
   if (!paymentsReady) {
-    chooseZelle.disabled=true;
-    chooseZelle.setAttribute('aria-describedby','payment-status');
-    intro.textContent='Your details are saved.';
     message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
     return;
   }
+  const retryZelle=add(container,'button','Retry loading payment instructions','payment-choice');
+  retryZelle.type='button';
+  retryZelle.hidden=true;
+  const amount='$'+result.registrationAmount;
   const instructions=add(container,'section',null,'payment-option');
   instructions.hidden=true;
-  add(instructions,'h3','Send '+amount+' with Zelle');
-  const recipient=add(instructions,'p',null,'zelle-recipient');
-  add(instructions,'p','In your bank’s app, send '+amount+' to the email above. Please include the participant’s name and registration reference in the memo, if space allows.');
-  const screenshot=add(instructions,'p','Text a screenshot of your completed Zelle payment to ','zelle-screenshot');
+  add(instructions,'h3','What to do next');
+  const steps=add(instructions,'ol',null,'payment-steps');
+  const transfer=add(add(steps,'li'),'p','Send '+amount+' with Zelle in your bank’s app to ');
+  const recipient=add(transfer,'strong',null,'zelle-recipient');
+  add(transfer,'span','. Include the participant’s name and registration reference in the payment memo, if space allows.');
+  const screenshot=add(add(steps,'li'),'p','Text a screenshot of your completed Zelle payment to ');
   const screenshotLink=add(screenshot,'a',null,'zelle-screenshot-link');
   add(screenshot,'span','. Include the participant’s name and registration reference in your text.');
+  add(add(steps,'li'),'p','After sending the payment and the screenshot, click the button below.');
   const reportZelle=add(instructions,'button','I paid and texted the screenshot','payment-choice');
   reportZelle.type='button';
   let busy=false;
   let blocked=false;
   function display(state) {
     blocked=Boolean(state.paid || state.coordinatorReported || state.paymentProcessing || state.zelleReported);
-    zelle.hidden=blocked || Boolean(state.zelleSelected);
     instructions.hidden=true;
     if (state.paid) {
       heading.textContent='Registration confirmed';
@@ -923,14 +923,14 @@ function showSuccessAndPay(result) {
       screenshotLink.textContent=state.zelleScreenshotPhone;
       screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
       heading.textContent=state.zelleReported ? 'Zelle payment reported' : 'Complete your Zelle payment';
-      intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'Please follow the instructions below to send your registration payment.';
-      message.textContent=state.zelleReported ? 'Send screenshot of payment to '+state.zelleScreenshotPhone : 'If you already paid, text the screenshot before confirming below.';
+      intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt. Please do not send another payment.' : 'Your details are saved. Your registration will be confirmed once payment is verified.';
+      message.textContent=state.zelleReported ? 'Send screenshot of payment to '+state.zelleScreenshotPhone : '';
     }
   }
   async function zelleAction(action, pendingText) {
     if (busy || blocked) return;
     busy=true;
-    chooseZelle.disabled=true;
+    retryZelle.hidden=true;
     reportZelle.disabled=true;
     message.textContent=pendingText;
     try {
@@ -940,22 +940,28 @@ function showSuccessAndPay(result) {
           (!priorPayment && state.registrationAmount!==result.registrationAmount) || state.zelleRecipient!==result.zelleRecipient ||
           state.zelleScreenshotPhone!==result.zelleScreenshotPhone) {
         blocked=true;
-        zelle.hidden=true;
         instructions.hidden=true;
         throw Error('The payment instructions have changed.');
       }
+      if (!priorPayment && !state.zelleSelected) throw Error('The payment instructions are not ready yet.');
       display(state);
     }
-    catch(e) { message.textContent='We could not confirm this update. '+e.message+' Please refresh before trying again.'; }
+    catch(e) {
+      const preparing=action==='selectZelle';
+      retryZelle.hidden=!preparing || blocked;
+      message.textContent=(preparing ? 'Could not load your Zelle instructions. ' : 'We could not confirm this update. ')+e.message+
+        (retryZelle.hidden ? ' Please refresh before trying again.' : '');
+    }
     finally {
-      chooseZelle.disabled=blocked;
       reportZelle.disabled=blocked;
       busy=false;
     }
   }
-  chooseZelle.onclick=()=>zelleAction('selectZelle','Preparing your Zelle instructions…');
+  const loadInstructions=()=>zelleAction('selectZelle','Preparing your Zelle instructions…');
+  retryZelle.onclick=loadInstructions;
   reportZelle.onclick=()=>zelleAction('zellePayment','Saving your Zelle payment report…');
   display(result);
+  if (!blocked && !result.zelleSelected) return loadInstructions();
 }
 if (loadRegistrationSession()) {
   // Hide the form while checking this explicitly resumed registration, so a
