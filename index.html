@@ -1091,9 +1091,9 @@ function showSuccessAndPay(result) {
       intro.textContent='Thank you for letting us know.';
       message.textContent='Your payment report has been saved. The church will confirm your registration after verifying receipt with your youth coordinator. Please do not send another payment.';
     } else if (state.paymentProcessing) {
-      heading.textContent='Payment processing';
+      heading.textContent='Payment under review';
       intro.textContent='Your details are saved.';
-      message.textContent='Payment is still processing. Please refresh to check its status before sending another payment.';
+      message.textContent='An earlier payment needs organizer review. Please contact the organizer before sending another payment.';
     } else if (state.zelleSelected) {
       instructions.hidden=Boolean(state.zelleReported);
       transferStep.hidden=Boolean(state.familyPaymentUnderReview);
