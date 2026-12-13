@@ -232,8 +232,9 @@
   }
   .invalid-group label { border-color: var(--red) !important; }
 
-  /* OUTDOOR ACTIVITIES CHECKLIST */
+  /* RETREAT ACTIVITIES */
   .activities-list { min-width: 0; margin: 0; padding: 0; border: 0; }
+  .activities-list + .activities-list { margin-top: 24px; }
   .activities-list legend {
     font-size: 12px; font-weight: 600; letter-spacing: 0.5px;
     color: var(--gray-600); text-transform: uppercase;
@@ -398,6 +399,11 @@
   .zelle-recipient { color: #fff; font-weight: 700; overflow-wrap: anywhere; }
   .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
   #payment-status:not(:empty) { padding: 14px 0; }
+  .registration-footer {
+    padding: 20px 24px; text-align: center; font-size: 14px; line-height: 1.5;
+    color: var(--gray-600); background: var(--white); border-top: 1px solid var(--gray-200);
+  }
+  .registration-footer a { color: var(--navy-light); font-weight: 600; overflow-wrap: anywhere; }
   @media (max-width: 500px) {
     #success-msg { padding: 36px 20px; }
     .payment-option { padding: 20px 16px; }
@@ -587,25 +593,33 @@
   <!-- 4. Activities -->
   <div class="section">
     <div class="section-title">Activities</div>
-    <fieldset class="activities-list" id="activityGroup" aria-describedby="activities-help err-activity">
-      <legend>Retreat Activities <span class="req" aria-hidden="true">*</span></legend>
-      <p class="activities-help" id="activities-help">Select one option.</p>
+    <fieldset class="activities-list" id="activities1Group" aria-describedby="activities1-help err-activities1">
+      <legend>Retreat Activities 1 <span class="req" aria-hidden="true">*</span></legend>
+      <p class="activities-help" id="activities1-help">Select at least one option. Choose Not Interested on its own.</p>
       <div class="activities-options">
-        <label class="activities-choice" for="activity-climbing-towers"><input type="radio" name="activity" id="activity-climbing-towers" value="Climbing Towers" required/>Climbing Towers</label>
-        <label class="activities-choice" for="activity-pedal-carts"><input type="radio" name="activity" id="activity-pedal-carts" value="Pedal Carts" required/>Pedal Carts</label>
-        <label class="activities-choice" for="activity-archery"><input type="radio" name="activity" id="activity-archery" value="Archery" required/>Archery</label>
-        <label class="activities-choice" for="activity-giant-swing"><input type="radio" name="activity" id="activity-giant-swing" value="Giant Swing" required/>Giant Swing</label>
-        <label class="activities-choice" for="activity-rappelling"><input type="radio" name="activity" id="activity-rappelling" value="Rappelling" required/>Rappelling</label>
-        <label class="activities-choice" for="activity-giant-ladder"><input type="radio" name="activity" id="activity-giant-ladder" value="Giant Ladder" required/>Giant Ladder</label>
-        <label class="activities-choice" for="activity-axe-throwing"><input type="radio" name="activity" id="activity-axe-throwing" value="Axe Throwing" required/>Axe Throwing</label>
-        <label class="activities-choice" for="activity-basketball"><input type="radio" name="activity" id="activity-basketball" value="Basketball" required/>Basketball</label>
-        <label class="activities-choice" for="activity-soccer"><input type="radio" name="activity" id="activity-soccer" value="Soccer" required/>Soccer</label>
-        <label class="activities-choice" for="activity-volleyball"><input type="radio" name="activity" id="activity-volleyball" value="Volleyball" required/>Volleyball</label>
-        <label class="activities-choice" for="activity-chess"><input type="radio" name="activity" id="activity-chess" value="Chess" required/>Chess</label>
-        <label class="activities-choice" for="activity-checkers"><input type="radio" name="activity" id="activity-checkers" value="Checkers" required/>Checkers</label>
-        <label class="activities-choice" for="activity-not-interested"><input type="radio" name="activity" id="activity-not-interested" value="Not Interested" required/>Not Interested</label>
+        <label class="activities-choice" for="activity-climbing-towers"><input type="checkbox" name="activities1" id="activity-climbing-towers" value="Climbing Towers"/>Climbing Towers</label>
+        <label class="activities-choice" for="activity-pedal-carts"><input type="checkbox" name="activities1" id="activity-pedal-carts" value="Pedal Carts"/>Pedal Carts</label>
+        <label class="activities-choice" for="activity-archery"><input type="checkbox" name="activities1" id="activity-archery" value="Archery"/>Archery</label>
+        <label class="activities-choice" for="activity-giant-swing"><input type="checkbox" name="activities1" id="activity-giant-swing" value="Giant Swing"/>Giant Swing</label>
+        <label class="activities-choice" for="activity-rappelling"><input type="checkbox" name="activities1" id="activity-rappelling" value="Rappelling"/>Rappelling</label>
+        <label class="activities-choice" for="activity-giant-ladder"><input type="checkbox" name="activities1" id="activity-giant-ladder" value="Giant Ladder"/>Giant Ladder</label>
+        <label class="activities-choice" for="activity-axe-throwing"><input type="checkbox" name="activities1" id="activity-axe-throwing" value="Axe Throwing"/>Axe Throwing</label>
+        <label class="activities-choice" for="activity1-not-interested"><input type="checkbox" name="activities1" id="activity1-not-interested" value="Not Interested"/>Not Interested</label>
       </div>
-      <span class="field-error" id="err-activity">Please select an activity or Not Interested.</span>
+      <span class="field-error" id="err-activities1">Select at least one activity or choose Not Interested on its own.</span>
+    </fieldset>
+    <fieldset class="activities-list" id="activities2Group" aria-describedby="activities2-help err-activities2">
+      <legend>Retreat Activities 2 <span class="req" aria-hidden="true">*</span></legend>
+      <p class="activities-help" id="activities2-help">Select at least one option. Choose Not Interested on its own.</p>
+      <div class="activities-options">
+        <label class="activities-choice" for="activity-basketball"><input type="checkbox" name="activities2" id="activity-basketball" value="Basketball"/>Basketball</label>
+        <label class="activities-choice" for="activity-soccer"><input type="checkbox" name="activities2" id="activity-soccer" value="Soccer"/>Soccer</label>
+        <label class="activities-choice" for="activity-volleyball"><input type="checkbox" name="activities2" id="activity-volleyball" value="Volleyball"/>Volleyball</label>
+        <label class="activities-choice" for="activity-chess"><input type="checkbox" name="activities2" id="activity-chess" value="Chess"/>Chess</label>
+        <label class="activities-choice" for="activity-checkers"><input type="checkbox" name="activities2" id="activity-checkers" value="Checkers"/>Checkers</label>
+        <label class="activities-choice" for="activity2-not-interested"><input type="checkbox" name="activities2" id="activity2-not-interested" value="Not Interested"/>Not Interested</label>
+      </div>
+      <span class="field-error" id="err-activities2">Select at least one activity or choose Not Interested on its own.</span>
     </fieldset>
   </div>
 
@@ -666,6 +680,9 @@
   </p>
 </div>
 
+<footer class="registration-footer">
+  Follow <a href="https://www.instagram.com/mfmmegaregion1_youth/" target="_blank" rel="noopener noreferrer">mfmmegaregion1_youth</a> Instagram page for more information.
+</footer>
 </div>
 </div>
 
@@ -701,13 +718,19 @@ function fail(id) { var el=document.getElementById(id); el.classList.add('invali
 function okG(gid,eid)   { document.getElementById(gid).classList.remove('invalid-group'); document.getElementById(eid).classList.remove('show'); }
 function failG(gid,eid) { document.getElementById(gid).classList.add('invalid-group');    document.getElementById(eid).classList.add('show'); }
 function radio(name)    { var r=document.querySelector('input[name="'+name+'"]:checked'); return r?r.value:''; }
+function selectedActivities(name) {
+  return Array.from(document.querySelectorAll('input[name="'+name+'"]:checked'), input => input.value);
+}
+function validActivitySelection(values) {
+  return values.length > 0 && (values.length === 1 || !values.includes('Not Interested'));
+}
 
 // Live clear
 ['firstName','lastName','email','phone','grade','state','pastor'].forEach(function(id){
   document.getElementById(id).addEventListener('input',  function(){ ok(id); });
   document.getElementById(id).addEventListener('change', function(){ ok(id); });
 });
-var radioMaps = {gender:'genderGroup',coordinator:'coordGroup',activity:'activityGroup',waiver:'waiverGroup'};
+var radioMaps = {gender:'genderGroup',coordinator:'coordGroup',waiver:'waiverGroup'};
 Object.keys(radioMaps).forEach(function(name){
   document.querySelectorAll('input[name="'+name+'"]').forEach(function(r){
     r.addEventListener('change', function(){
@@ -718,6 +741,21 @@ Object.keys(radioMaps).forEach(function(name){
 });
 document.querySelectorAll('input[name="shirt"]').forEach(function(r){
   r.addEventListener('change', function(){ okG('shirtGroup','err-shirt'); });
+});
+const activityGroups=['activities1','activities2'];
+activityGroups.forEach(name => {
+  const group=document.getElementById(name+'Group');
+  const choices=group.querySelectorAll('input[type="checkbox"]');
+  const optOut=group.querySelector('input[value="Not Interested"]');
+  group.addEventListener('change', event => {
+    const choice=event.target;
+    if (choice.checked && choice === optOut) {
+      choices.forEach(input => { if (input !== optOut) input.checked=false; });
+    } else if (choice.checked) {
+      optOut.checked=false;
+    }
+    if (validActivitySelection(selectedActivities(name))) okG(group.id,'err-'+name);
+  });
 });
 
 // Submit
@@ -745,13 +783,18 @@ document.getElementById('regForm').addEventListener('submit', function(e){
     {name:'gender',      gid:'genderGroup', eid:'err-gender'},
     {name:'shirt',       gid:'shirtGroup',  eid:'err-shirt'},
     {name:'coordinator', gid:'coordGroup',  eid:'err-coordinator'},
-    {name:'activity',    gid:'activityGroup',eid:'err-activity'},
     {name:'waiver',      gid:'waiverGroup', eid:'err-waiver', requiredValue:'Yes'},
   ];
   groups.forEach(function(g){
     if(!radio(g.name) || (g.requiredValue && radio(g.name) !== g.requiredValue)) {
       failG(g.gid,g.eid); valid=false;
     } else okG(g.gid,g.eid);
+  });
+  activityGroups.forEach(name => {
+    if (!validActivitySelection(selectedActivities(name))) {
+      failG(name+'Group','err-'+name);
+      valid=false;
+    } else okG(name+'Group','err-'+name);
   });
 
   var summary = document.getElementById('val-summary');
@@ -782,7 +825,8 @@ document.getElementById('regForm').addEventListener('submit', function(e){
     waiver:      radio('waiver'),
     // The combined answer covers both existing waiver columns in the spreadsheet.
     release:     radio('waiver'),
-    activity:    radio('activity'),
+    activities1: selectedActivities('activities1'),
+    activities2: selectedActivities('activities2'),
     timestamp:   new Date().toISOString(),
     paymentStatus: 'Pending'
   };
