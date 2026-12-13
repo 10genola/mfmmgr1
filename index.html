@@ -407,7 +407,20 @@
   .payment-steps { margin-top: 12px; padding-left: 1.25rem; }
   .payment-steps li + li { margin-top: 12px; }
   .zelle-recipient { color: #fff; font-weight: 700; overflow-wrap: anywhere; }
+  .zelle-memo {
+    padding: 14px; border-radius: 10px;
+    background: #f5e3a5; color: #31260c;
+  }
+  .zelle-memo::marker { color: #f5e3a5; font-weight: 700; }
+  #success-msg .zelle-memo p { color: inherit; }
+  .zelle-memo-instruction { font-weight: 700; }
+  .zelle-memo .payment-choice { margin-top: 10px; background: #31260c; border-color: #31260c; color: #fff; }
+  .zelle-memo .payment-choice:focus-visible { outline-color: #31260c; }
   .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
+  .zelle-reference {
+    font-size: 1.35em; font-weight: 700; white-space: nowrap;
+    text-decoration: underline; text-underline-offset: 3px;
+  }
   .checkout-participants { padding: 0; margin: 12px 0 0; list-style: none; overflow-wrap: anywhere; }
   .payment-confirmation { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
   .payment-confirmation input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; accent-color: #7edba8; }
@@ -610,31 +623,31 @@
     <div class="section-title">Activities</div>
     <fieldset class="activities-list" id="activities1Group" aria-describedby="activities1-help err-activities1">
       <legend>Retreat Activities 1 <span class="req" aria-hidden="true">*</span></legend>
-      <p class="activities-help" id="activities1-help">Select at least one option. Choose Not Interested on its own.</p>
+      <p class="activities-help" id="activities1-help">Choose one activity or select Not Interested.</p>
       <div class="activities-options">
-        <label class="activities-choice" for="activity-climbing-towers"><input type="checkbox" name="activities1" id="activity-climbing-towers" value="Climbing Towers"/>Climbing Towers</label>
-        <label class="activities-choice" for="activity-pedal-carts"><input type="checkbox" name="activities1" id="activity-pedal-carts" value="Pedal Carts"/>Pedal Carts</label>
-        <label class="activities-choice" for="activity-archery"><input type="checkbox" name="activities1" id="activity-archery" value="Archery"/>Archery</label>
-        <label class="activities-choice" for="activity-giant-swing"><input type="checkbox" name="activities1" id="activity-giant-swing" value="Giant Swing"/>Giant Swing</label>
-        <label class="activities-choice" for="activity-rappelling"><input type="checkbox" name="activities1" id="activity-rappelling" value="Rappelling"/>Rappelling</label>
-        <label class="activities-choice" for="activity-giant-ladder"><input type="checkbox" name="activities1" id="activity-giant-ladder" value="Giant Ladder"/>Giant Ladder</label>
-        <label class="activities-choice" for="activity-axe-throwing"><input type="checkbox" name="activities1" id="activity-axe-throwing" value="Axe Throwing"/>Axe Throwing</label>
-        <label class="activities-choice" for="activity1-not-interested"><input type="checkbox" name="activities1" id="activity1-not-interested" value="Not Interested"/>Not Interested</label>
+        <label class="activities-choice" for="activity-climbing-towers"><input type="radio" name="activities1" required id="activity-climbing-towers" value="Climbing Towers"/>Climbing Towers</label>
+        <label class="activities-choice" for="activity-pedal-carts"><input type="radio" name="activities1" required id="activity-pedal-carts" value="Pedal Carts"/>Pedal Carts</label>
+        <label class="activities-choice" for="activity-archery"><input type="radio" name="activities1" required id="activity-archery" value="Archery"/>Archery</label>
+        <label class="activities-choice" for="activity-giant-swing"><input type="radio" name="activities1" required id="activity-giant-swing" value="Giant Swing"/>Giant Swing</label>
+        <label class="activities-choice" for="activity-rappelling"><input type="radio" name="activities1" required id="activity-rappelling" value="Rappelling"/>Rappelling</label>
+        <label class="activities-choice" for="activity-giant-ladder"><input type="radio" name="activities1" required id="activity-giant-ladder" value="Giant Ladder"/>Giant Ladder</label>
+        <label class="activities-choice" for="activity-axe-throwing"><input type="radio" name="activities1" required id="activity-axe-throwing" value="Axe Throwing"/>Axe Throwing</label>
+        <label class="activities-choice" for="activity1-not-interested"><input type="radio" name="activities1" required id="activity1-not-interested" value="Not Interested"/>Not Interested</label>
       </div>
-      <span class="field-error" id="err-activities1">Select at least one activity or choose Not Interested on its own.</span>
+      <span class="field-error" id="err-activities1">Choose exactly one option in this section.</span>
     </fieldset>
     <fieldset class="activities-list" id="activities2Group" aria-describedby="activities2-help err-activities2">
       <legend>Retreat Activities 2 <span class="req" aria-hidden="true">*</span></legend>
-      <p class="activities-help" id="activities2-help">Select at least one option. Choose Not Interested on its own.</p>
+      <p class="activities-help" id="activities2-help">Choose one activity or select Not Interested.</p>
       <div class="activities-options">
-        <label class="activities-choice" for="activity-basketball"><input type="checkbox" name="activities2" id="activity-basketball" value="Basketball"/>Basketball</label>
-        <label class="activities-choice" for="activity-soccer"><input type="checkbox" name="activities2" id="activity-soccer" value="Soccer"/>Soccer</label>
-        <label class="activities-choice" for="activity-volleyball"><input type="checkbox" name="activities2" id="activity-volleyball" value="Volleyball"/>Volleyball</label>
-        <label class="activities-choice" for="activity-chess"><input type="checkbox" name="activities2" id="activity-chess" value="Chess"/>Chess</label>
-        <label class="activities-choice" for="activity-checkers"><input type="checkbox" name="activities2" id="activity-checkers" value="Checkers"/>Checkers</label>
-        <label class="activities-choice" for="activity2-not-interested"><input type="checkbox" name="activities2" id="activity2-not-interested" value="Not Interested"/>Not Interested</label>
+        <label class="activities-choice" for="activity-basketball"><input type="radio" name="activities2" required id="activity-basketball" value="Basketball"/>Basketball</label>
+        <label class="activities-choice" for="activity-soccer"><input type="radio" name="activities2" required id="activity-soccer" value="Soccer"/>Soccer</label>
+        <label class="activities-choice" for="activity-volleyball"><input type="radio" name="activities2" required id="activity-volleyball" value="Volleyball"/>Volleyball</label>
+        <label class="activities-choice" for="activity-chess"><input type="radio" name="activities2" required id="activity-chess" value="Chess"/>Chess</label>
+        <label class="activities-choice" for="activity-checkers"><input type="radio" name="activities2" required id="activity-checkers" value="Checkers"/>Checkers</label>
+        <label class="activities-choice" for="activity2-not-interested"><input type="radio" name="activities2" required id="activity2-not-interested" value="Not Interested"/>Not Interested</label>
       </div>
-      <span class="field-error" id="err-activities2">Select at least one activity or choose Not Interested on its own.</span>
+      <span class="field-error" id="err-activities2">Choose exactly one option in this section.</span>
     </fieldset>
   </div>
 
@@ -669,14 +682,14 @@
       <h3><span id="feeAmount">$225.00</span> per participant</h3>
       <p>
         <strong>Pay with Zelle</strong><br/>
-        A screenshot of your Zelle payment is required. Registering siblings? Add each participant before paying once for everyone.
+        A screenshot of your Zelle payment is required. Registering more than one person? Add everyone before making one payment.
       </p>
       <div id="family-summary" class="family-summary" hidden>
         <h4>Participants added</h4>
         <ul id="family-participants"></ul>
         <p id="family-total" role="status"></p>
       </div>
-      <button type="button" class="add-participant" id="add-participant">Add another participant</button>
+      <button type="button" class="add-participant" id="add-participant">Add another adult/child</button>
       <button type="submit" class="submit-btn">See Zelle payment instructions</button>
       <p class="submit-note">
         <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" style="flex-shrink:0">
@@ -743,9 +756,6 @@ function radio(name)    { var r=document.querySelector('input[name="'+name+'"]:c
 function selectedActivities(name) {
   return Array.from(document.querySelectorAll('input[name="'+name+'"]:checked'), input => input.value);
 }
-function validActivitySelection(values) {
-  return values.length > 0 && (values.length === 1 || !values.includes('Not Interested'));
-}
 
 // Live clear
 ['firstName','lastName','email','phone','grade','state','pastor'].forEach(function(id){
@@ -767,17 +777,7 @@ document.querySelectorAll('input[name="shirt"]').forEach(function(r){
 const activityGroups=['activities1','activities2'];
 activityGroups.forEach(name => {
   const group=document.getElementById(name+'Group');
-  const choices=group.querySelectorAll('input[type="checkbox"]');
-  const optOut=group.querySelector('input[value="Not Interested"]');
-  group.addEventListener('change', event => {
-    const choice=event.target;
-    if (choice.checked && choice === optOut) {
-      choices.forEach(input => { if (input !== optOut) input.checked=false; });
-    } else if (choice.checked) {
-      optOut.checked=false;
-    }
-    if (validActivitySelection(selectedActivities(name))) okG(group.id,'err-'+name);
-  });
+  group.addEventListener('change', () => okG(group.id,'err-'+name));
 });
 
 function readParticipant() {
@@ -811,7 +811,7 @@ function readParticipant() {
     } else okG(g.gid,g.eid);
   });
   activityGroups.forEach(name => {
-    if (!validActivitySelection(selectedActivities(name))) {
+    if (selectedActivities(name).length !== 1) {
       failG(name+'Group','err-'+name);
       valid=false;
     } else okG(name+'Group','err-'+name);
@@ -1031,14 +1031,14 @@ function showSuccessAndPay(result) {
   instructions.hidden=true;
   add(instructions,'h3','What to do next');
   const steps=add(instructions,'ol',null,'payment-steps');
-  const transferStep=add(steps,'li');
-  const transfer=add(transferStep,'p','Send '+amount+' with Zelle in your bank’s app to ');
-  const recipient=add(transfer,'strong',null,'zelle-recipient');
-  if (familyCheckout) {
-    add(transfer,'span','. Enter '+paymentCode+' in the Zelle memo.');
-    const copy=add(transferStep,'button','Copy Zelle memo','payment-choice');
+  const memoStep=familyCheckout ? add(steps,'li',null,'zelle-memo') : null;
+  if (memoStep) {
+    const memo=add(memoStep,'p','Enter ','zelle-memo-instruction');
+    add(memo,'strong',paymentCode,'zelle-reference');
+    add(memo,'span',' in the Zelle memo.');
+    const copy=add(memoStep,'button','Copy Zelle memo','payment-choice');
     copy.type='button';
-    const copyStatus=add(transferStep,'p',null,'copy-status');
+    const copyStatus=add(memoStep,'p',null,'copy-status');
     copyStatus.setAttribute('role','status');
     copy.onclick=async () => {
       try {
@@ -1048,16 +1048,24 @@ function showSuccessAndPay(result) {
         copyStatus.textContent='Enter '+paymentCode+' in the Zelle memo.';
       }
     };
-  } else {
-    add(transfer,'span','. Include the participant’s name and registration reference in the payment memo, if space allows.');
   }
+  const transferStep=add(steps,'li');
+  const transfer=add(transferStep,'p','Send '+amount+' with Zelle in your bank’s app to ');
+  const recipient=add(transfer,'strong',null,'zelle-recipient');
+  add(transfer,'span',familyCheckout
+    ? '. Add the code from step 1 to your bank app’s Zelle memo before sending.'
+    : '. Include the participant’s name and registration reference in the payment memo, if space allows.');
   const screenshotStep=add(steps,'li');
   add(screenshotStep,'strong','Screenshot required');
   const screenshot=add(screenshotStep,'p','Text a screenshot of your completed Zelle payment to ');
   const screenshotLink=add(screenshot,'a',null,'zelle-screenshot-link');
-  add(screenshot,'span',familyCheckout
-    ? '. Include '+paymentCode+' in your text so we can match your payment.'
-    : '. Include the participant’s name and registration reference in your text.');
+  if (familyCheckout) {
+    add(screenshot,'span','. Include ');
+    add(screenshot,'strong',paymentCode,'zelle-reference');
+    add(screenshot,'span',' in your text so we can match your payment.');
+  } else {
+    add(screenshot,'span','. Include the participant’s name and registration reference in your text.');
+  }
   if (familyCheckout && participants.length>1) add(screenshotStep,'p','One screenshot of the combined payment covers everyone listed above.');
   const confirmation=add(instructions,'label',null,'payment-confirmation');
   const screenshotSent=add(confirmation,'input');
@@ -1089,6 +1097,7 @@ function showSuccessAndPay(result) {
     } else if (state.zelleSelected) {
       instructions.hidden=Boolean(state.zelleReported);
       transferStep.hidden=Boolean(state.familyPaymentUnderReview);
+      if (memoStep) memoStep.hidden=transferStep.hidden;
       recipient.textContent=state.zelleRecipient;
       screenshotLink.textContent=state.zelleScreenshotPhone;
       screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
