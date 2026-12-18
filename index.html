@@ -1016,9 +1016,12 @@ function showSuccessAndPay(result) {
   const validAmount=familyCheckout
     ? (Number(EVENT_PRICE)*participants.length).toFixed(2)===result.registrationAmount
     : paymentCode===undefined && [EVENT_PRICE,'200.00'].includes(result.registrationAmount);
+  const validRecipient=typeof result.zelleRecipient==='string' &&
+    /^[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(result.zelleRecipient);
+  const transferRequired=!(result.paid || result.coordinatorReported || result.paymentProcessing ||
+    result.zelleReported || result.familyPaymentUnderReview);
   const paymentsReady=validReference && result.paymentVersion===PAYMENT_VERSION &&
-    validAmount &&
-    result.zelleRecipient==='giving@mfmnewyork.org' && result.zelleScreenshotPhone==='347-636-1866';
+    validAmount && (!transferRequired || validRecipient) && result.zelleScreenshotPhone==='347-636-1866';
   if (!paymentsReady) {
     message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
     return;
