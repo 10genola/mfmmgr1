@@ -401,7 +401,7 @@
   .payment-choice { width: 100%; padding: 13px 16px; border-radius: 10px; font: inherit; font-weight: 700; cursor: pointer;
     background: #e6f4ec; color: #143b29; border: 1px solid #e6f4ec; margin-top: 16px; }
   .payment-choice:hover { filter: brightness(1.08); }
-  .payment-choice:focus-visible, .zelle-screenshot-link:focus-visible,
+  .payment-choice:focus-visible,
   .add-participant:focus-visible, .remove-participant:focus-visible { outline: 3px solid #f6d87c; outline-offset: 4px; }
   button:disabled { cursor: wait; opacity: .7; }
   .payment-steps { margin-top: 12px; padding-left: 1.25rem; }
@@ -416,14 +416,11 @@
   .zelle-memo-instruction { font-weight: 700; }
   .zelle-memo .payment-choice { margin-top: 10px; background: #31260c; border-color: #31260c; color: #fff; }
   .zelle-memo .payment-choice:focus-visible { outline-color: #31260c; }
-  .zelle-screenshot-link { color: #fff; font-weight: 700; white-space: nowrap; }
   .zelle-reference {
     font-size: 1.35em; font-weight: 700; white-space: nowrap;
     text-decoration: underline; text-underline-offset: 3px;
   }
   .checkout-participants { padding: 0; margin: 12px 0 0; list-style: none; overflow-wrap: anywhere; }
-  .payment-confirmation { display: flex; gap: 10px; align-items: flex-start; margin-top: 18px; cursor: pointer; }
-  .payment-confirmation input { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; accent-color: #7edba8; }
   .payment-option .payment-choice:disabled { cursor: default; }
   #success-msg .copy-status { font-size: 13px; }
   #payment-status:not(:empty) { padding: 14px 0; }
@@ -682,7 +679,7 @@
       <h3><span id="feeAmount">$225.00</span> per participant</h3>
       <p>
         <strong>Pay with Zelle</strong><br/>
-        A screenshot of your Zelle payment is required. Registering more than one person? Add everyone before making one payment.
+        Registering more than one person? Add everyone before making one payment.
       </p>
       <div id="family-summary" class="family-summary" hidden>
         <h4>Participants added</h4>
@@ -1021,7 +1018,7 @@ function showSuccessAndPay(result) {
   const transferRequired=!(result.paid || result.coordinatorReported || result.paymentProcessing ||
     result.zelleReported || result.familyPaymentUnderReview);
   const paymentsReady=validReference && result.paymentVersion===PAYMENT_VERSION &&
-    validAmount && (!transferRequired || validRecipient) && result.zelleScreenshotPhone==='347-636-1866';
+    validAmount && (!transferRequired || validRecipient);
   if (!paymentsReady) {
     message.textContent='Payments are temporarily unavailable. Please wait for payment collection to open before sending a payment.';
     return;
@@ -1058,30 +1055,10 @@ function showSuccessAndPay(result) {
   add(transfer,'span',familyCheckout
     ? '. Add the code from step 1 to your bank app’s Zelle memo before sending.'
     : '. Include the participant’s name and registration reference in the payment memo, if space allows.');
-  const screenshotStep=add(steps,'li');
-  add(screenshotStep,'strong','Screenshot required');
-  const screenshot=add(screenshotStep,'p','Text a screenshot of your completed Zelle payment to ');
-  const screenshotLink=add(screenshot,'a',null,'zelle-screenshot-link');
-  if (familyCheckout) {
-    add(screenshot,'span','. Include ');
-    add(screenshot,'strong',paymentCode,'zelle-reference');
-    add(screenshot,'span',' in your text so we can match your payment.');
-  } else {
-    add(screenshot,'span','. Include the participant’s name and registration reference in your text.');
-  }
-  if (familyCheckout && participants.length>1) add(screenshotStep,'p','One screenshot of the combined payment covers everyone listed above.');
-  const confirmation=add(instructions,'label',null,'payment-confirmation');
-  const screenshotSent=add(confirmation,'input');
-  screenshotSent.type='checkbox';
-  screenshotSent.id='zelle-screenshot-sent';
-  screenshotSent.required=true;
-  add(confirmation,'span','I texted the Zelle payment screenshot');
-  const reportZelle=add(instructions,'button','I paid and texted the screenshot','payment-choice');
+  const reportZelle=add(instructions,'button','I sent my Zelle payment','payment-choice');
   reportZelle.type='button';
-  reportZelle.disabled=true;
   let busy=false;
   let blocked=false;
-  screenshotSent.onchange=()=> { reportZelle.disabled=busy || blocked || !screenshotSent.checked; };
   function display(state) {
     blocked=Boolean(state.paid || state.coordinatorReported || state.paymentProcessing || state.zelleReported);
     instructions.hidden=true;
@@ -1099,31 +1076,26 @@ function showSuccessAndPay(result) {
       message.textContent='An earlier payment needs organizer review. Please contact the organizer before sending another payment.';
     } else if (state.zelleSelected) {
       instructions.hidden=Boolean(state.zelleReported);
-      transferStep.hidden=Boolean(state.familyPaymentUnderReview);
-      if (memoStep) memoStep.hidden=transferStep.hidden;
+      steps.hidden=Boolean(state.familyPaymentUnderReview);
       recipient.textContent=state.zelleRecipient;
-      screenshotLink.textContent=state.zelleScreenshotPhone;
-      screenshotLink.href='sms:+1'+state.zelleScreenshotPhone.replace(/-/g,'');
       heading.textContent=state.zelleReported ? 'Zelle payment reported' : 'Complete your Zelle payment';
       intro.textContent=state.zelleReported ? 'Your payment report has been saved. Registration is pending while the church verifies receipt.' : 'Your details are saved. Your registration will be confirmed once payment is verified.';
       message.textContent=state.familyPaymentUnderReview && !state.zelleReported
-        ? 'The church is reviewing this payment. Text your screenshot and confirm below.' : '';
+        ? 'The church is reviewing this payment. If you already sent it, report it below.' : '';
     }
   }
   async function zelleAction(action, pendingText) {
-    const reporting=action==='zellePayment';
-    if (busy || blocked || (reporting && !screenshotSent.checked)) return;
+    if (busy || blocked) return;
     busy=true;
     retryZelle.hidden=true;
     reportZelle.disabled=true;
     message.textContent=pendingText;
     try {
-      const state=await api(reporting ? {action,screenshotSent:true} : {action});
+      const state=await api({action});
       const priorPayment=state.paid || state.coordinatorReported || state.paymentProcessing;
       if (state.paymentVersion!==PAYMENT_VERSION || state.registrationId!==result.registrationId ||
           state.familyPaymentCode!==result.familyPaymentCode ||
-          (!priorPayment && state.registrationAmount!==result.registrationAmount) || state.zelleRecipient!==result.zelleRecipient ||
-          state.zelleScreenshotPhone!==result.zelleScreenshotPhone) {
+          (!priorPayment && state.registrationAmount!==result.registrationAmount) || state.zelleRecipient!==result.zelleRecipient) {
         blocked=true;
         instructions.hidden=true;
         throw Error('The payment instructions have changed.');
@@ -1139,7 +1111,7 @@ function showSuccessAndPay(result) {
     }
     finally {
       busy=false;
-      screenshotSent.onchange();
+      reportZelle.disabled=blocked;
     }
   }
   const loadInstructions=()=>zelleAction('selectZelle','Preparing your Zelle instructions…');
